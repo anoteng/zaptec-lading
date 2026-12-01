@@ -785,13 +785,14 @@ function tegnTemperatur(t) {
 
 function tegnElbil(e) {
   if (!e || !e.totalt) { $("elbil-sum").textContent = "–"; $("elbil-sub").textContent = "Ingen lading registrert ennå."; return; }
-  const t = e.totalt, fraDato = new Date(e.fra * 1000).toLocaleDateString("nb-NO", { day: "numeric", month: "long" });
-  $("elbil-sum").innerHTML = `${nf(t.sum + e.kapasitet_ekstra, 0)} <small>kr siden ${fraDato}</small>`;
+  const fraDato = new Date(e.fra * 1000).toLocaleDateString("nb-NO", { day: "numeric", month: "long" });
+  const a = e.i_aar;
+  $("elbil-sum").innerHTML = `${nf(a.sum, 0)} <small>kr i ${a.aar}${new Date(e.fra * 1000).getFullYear() === a.aar ? ` (fra ${fraDato})` : ""}</small>`;
   const m = e.maaneder[e.maaneder.length - 1];
   const sn = e.snitt_maaned;
   $("elbil-sub").innerHTML = `Denne måneden <b>${kr(m.sum)}</b>` + (sn ? ` · i snitt <b>${kr(sn.sum)}</b> per måned` +
     (sn.dager < 60 ? ` <span class="muted">(regnet ut fra ${sn.dager} dager, blir sikrere med tiden)</span>` : "") : "") +
-    `<br>${nf(t.kwh, 1)} kWh totalt · ${nf(t.ore_per_kwh, 0)} øre/kWh i snitt · ${nf(t.andel_natt * 100, 0)} % på natt/helg-tariff`;
+    `<br>${nf(a.kwh, 1)} kWh i år · ${nf(a.ore_per_kwh, 0)} øre/kWh i snitt` + (a.andel_natt != null ? ` · ${nf(a.andel_natt * 100, 0)} % på natt/helg-tariff` : "");
   $("elbil-mnd").innerHTML = tabell([
     { t: "Måned", v: x => mndNavn(x.maaned, true) + (x.delvis ? ` <span class="muted">(fra ${fraDato})</span>` : "") },
     { t: "kWh", n: 1, v: x => nf(x.kwh, 0) }, { t: "Energi", n: 1, v: x => kr(x.energi_kr) },
@@ -1291,13 +1292,14 @@ function tegnShellyKost(navn, e) {
   const boks = $(navn + "-kost");
   if (!e || !e.totalt) { boks.innerHTML = ""; return; }
   const fraDato = new Date(e.fra * 1000).toLocaleDateString("nb-NO", { day: "numeric", month: "long" });
-  const m = e.maaneder[e.maaneder.length - 1], sn = e.snitt_maaned;
+  const m = e.maaneder[e.maaneder.length - 1], sn = e.snitt_maaned, a = e.i_aar;
+  const iAar = new Date(e.fra * 1000).getFullYear() === a.aar ? ` <span class="muted">(fra ${fraDato})</span>` : "";
   boks.innerHTML = `<div class="label" style="margin:12px 0 4px">Kostnad</div>` +
-    `<div class="sub">Totalt <b>${kr(e.totalt.sum + e.kapasitet_ekstra)}</b> siden ${fraDato} · denne måneden <b>${kr(m.sum)}</b>` +
+    `<div class="sub">I år <b>${kr(a.sum)}</b>${iAar} · denne måneden <b>${kr(m.sum)}</b>` +
     (sn.dager >= 2 ? `<br>I snitt <b>${kr(sn.sum)}</b> per måned (${nf(sn.kwh, 0)} kWh)` +
       (sn.dager < 60 ? ` <span class="muted">– regnet ut fra ${sn.dager} dager</span>` : "")
       : `<br><span class="muted">Snitt per måned vises når det finnes et par døgn med data.</span>`) +
-    `<br>${nf(e.totalt.kwh, 1)} kWh · ${nf(e.totalt.ore_per_kwh, 0)} øre/kWh i snitt` +
+    `<br>${nf(a.kwh, 1)} kWh i år · ${nf(a.ore_per_kwh, 0)} øre/kWh i snitt` +
     (m.ekstra_kr > 0 ? `<br>Løfter ${mndNavn(m.maaned, true)} fra trinn ${m.trinn_uten} til ${m.trinn_med}: <b>${kr(m.ekstra_kr)}</b> av summen.` : "") +
     `</div><details><summary>Per måned</summary>` + tabell([
       { t: "Måned", v: x => mndNavn(x.maaned, true) + (x.delvis ? ` <span class="muted">(fra ${fraDato})</span>` : "") },

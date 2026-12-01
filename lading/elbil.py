@@ -84,8 +84,15 @@ def _kostnad(db: DB, cfg: dict, rader: list[tuple[int, float]], spot: dict[int, 
     kap = sum(m["ekstra_kr"] for m in maaneder) / len(maaneder) if maaneder else 0.0
     snitt = {"sum": round(energi + kap, 2), "energi_kr": round(energi, 2), "kapasitet_kr": round(kap, 2),
              "kwh": round(sum(m["kwh"] for m in maaneder) / dager * DAGER_PER_MND, 1), "dager": round(dager)}
+    aar = naa().year
+    aar_rader = [(t, k) for t, k in rader if lokal(t).year == aar]
+    aar_kap = sum(m["ekstra_kr"] for m in maaneder if m["maaned"].startswith(str(aar)))
+    a = _okt(cfg, aar_rader, spot) if aar_rader else {"kwh": 0.0, "sum": 0.0, "ore_per_kwh": None, "andel_natt": None}
+    i_aar = {"aar": aar, "fra": max(forste, maanedstart(dt.date(aar, 1, 1))), "kwh": a["kwh"], "energi_kr": a["sum"],
+             "kapasitet_kr": aar_kap, "sum": round(a["sum"] + aar_kap, 2), "ore_per_kwh": a["ore_per_kwh"],
+             "andel_natt": a["andel_natt"]}
     return {"fra": forste, "totalt": totalt, "kapasitet_ekstra": sum(m["ekstra_kr"] for m in maaneder),
-            "snitt_maaned": snitt, "maaneder": maaneder}
+            "i_aar": i_aar, "snitt_maaned": snitt, "maaneder": maaneder}
 
 
 def shelly(db: DB, cfg: dict, enhet: str) -> dict | None:
