@@ -147,7 +147,7 @@ Første kall etter omstart kan ta et par sekunder. Senere kall går raskt.
 | `elbil.kapasitet_ekstra` | Ekstra kapasitetsledd ladingen har kostet, i kr |
 | `elbil.okter[]` | Ladeøkter, nyeste først. `pagar: true` betyr at økta pågår |
 | `elbil.maaneder[]` | Per måned: `kwh`, `energi_kr`, `ekstra_kr` og `sum` |
-| `bereder`, `basseng` | Samme oppsett som `elbil` (`fra`, `i_aar`, `totalt`, `kapasitet_ekstra`, `maaneder`, `snitt_maaned`), uten `okter`. `null` uten Shelly-data |
+| `bereder`, `basseng`, `varmepumpe` | Samme oppsett som `elbil` (`fra`, `i_aar`, `totalt`, `kapasitet_ekstra`, `maaneder`, `snitt_maaned`), uten `okter`. `null` uten Shelly-data |
 | `elbil.snitt_maaned` | Snitt per måned: `sum` (kr) = `energi_kr` (skalert fra antall dager) + `kapasitet_kr` (snitt av månedene), `kwh`, og `dager` med data |
 | `forutsetninger` | Gjeldende strømavtale, støtteordning og mva |
 | `inneverende.temperatur` | Om prognosen er justert for værvarselet: `modell`, `ref_ute`, `varsel_ute`, `timer_justert`, `justering_kwh` |
@@ -328,7 +328,7 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 | Må tanken tømmes eller fylles? | `tuya.enheter[].varsler` |
 | Er vi nær neste kapasitetstrinn? | `effektvarsel.niva`, `effektvarsel.prognose` mot `effektvarsel.grense` |
 | Hva blir strømregningen? | `/api/regning`: `inneverende.prognose.sum` |
-| Hva koster berederen / bassenget? | `/api/regning`: `bereder.i_aar.sum`, per måned `bereder.maaneder[].sum`, snitt `bereder.snitt_maaned.sum` (tilsvarende `basseng`) |
+| Hva koster berederen / bassenget? | `/api/regning`: `bereder.i_aar.sum`, per måned `bereder.maaneder[].sum`, snitt `bereder.snitt_maaned.sum` (tilsvarende `basseng` og `varmepumpe`) |
 | Hva har elbilen kostet? | `/api/regning`: i år `elbil.i_aar.sum`, alt `elbil.totalt.sum + elbil.kapasitet_ekstra`; per måned `elbil.maaneder[].sum`, snitt `elbil.snitt_maaned.sum` |
 | Hvilket kapasitetstrinn sikter den på? | `styring.tak.maal_trinn` og `styring.tak.kilde` |
 

@@ -279,6 +279,7 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
         </details>
       </div>
       <div class="sub" id="vp-naa">laster …</div>
+      <div id="vp-kost"></div>
       <details id="vp-detaljer"><summary id="vp-summary">Koble til MELCloud Home</summary>
         <p style="margin:8px 0">Logg inn med kontoen fra MELCloud Home-appen. Innloggingen testes før den lagres på
           serveren (i <code>.env</code>), og passordet vises aldri igjen.</p>
@@ -1313,6 +1314,7 @@ async function oppdaterRegning() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     sistRegning = await r.json(); tegnRegning(sistRegning);
     tegnShellyKost("bereder", sistRegning.bereder); tegnShellyKost("basseng", sistRegning.basseng);
+    tegnShellyKost("vp", sistRegning.varmepumpe);
   } catch (e) { $("regning-note").innerHTML = `<span class="err">Klarte ikke å hente regningen (${esc(e.message)})</span>`; }
 }
 

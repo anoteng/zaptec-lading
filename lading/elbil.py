@@ -95,6 +95,17 @@ def _kostnad(db: DB, cfg: dict, rader: list[tuple[int, float]], spot: dict[int, 
             "i_aar": i_aar, "snitt_maaned": snitt, "maaneder": maaneder}
 
 
+def varmepumpe(db: DB, cfg: dict) -> dict | None:
+    """Kostnaden for varmepumpa (MELCloud Home, kWh per time summert over enhetene), regnet som for elbilen."""
+    rader = [(r["time"], r["kwh"]) for r in db.alle("SELECT time, SUM(kwh) kwh FROM time_vp GROUP BY time "
+                                                    "HAVING SUM(kwh) > 0 ORDER BY time")]
+    forste = db.en("SELECT MIN(time) t FROM time_vp")["t"]
+    if forste is None:
+        return None
+    spot = regning.spot_per_time(db, forste, int(time.time()) + 2 * 86400)
+    return _kostnad(db, cfg, rader, spot, forste, "vp")
+
+
 def shelly(db: DB, cfg: dict, enhet: str) -> dict | None:
     """Kostnaden for en last bak en Shelly (bereder, basseng), regnet som for elbilen."""
     forste = db.en("SELECT MIN(time) t FROM time_shelly WHERE enhet = ?", enhet)["t"]
