@@ -86,6 +86,10 @@ input[type=time] { font: inherit; font-size: 14px; padding: 5px 6px; }
 .prog-rad button.dag { padding: 4px 6px; min-width: 36px; font-size: 13px; }
 input[type=number].bred { width: 84px; } input[type=date] { width: auto; } input[type=text] { width: 100%; min-width: 120px; } select { width: auto; }
 button:disabled { opacity: .45; cursor: default; }
+dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--ring); border-radius: 12px;
+  padding: 18px 20px; max-width: min(440px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+dialog h2 { margin-bottom: 8px; } dialog p { margin: 0 0 12px; }
 .rediger td { vertical-align: middle; } .rediger label { white-space: nowrap; margin-right: 8px; }
 .rediger-wrap { overflow-x: auto; }
 .status-ok { color: var(--good-text); }
@@ -151,6 +155,15 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
           <button data-type="batteri" title="Regner ut hvor mange timer som trengs, og velger de gunstigste før avreise">Beregn timer</button></span>
       </div>
       <div class="sub" id="st-batteri"></div>
+      <dialog id="bv-dialog" aria-labelledby="bv-tittel">
+        <h2 id="bv-tittel">Lade helt opp?</h2>
+        <p id="bv-tekst"></p>
+        <div class="knapper" style="margin-bottom:0">
+          <button type="button" id="bv-hold"></button>
+          <button type="button" id="bv-hev"></button>
+          <button type="button" id="bv-senere">Bestem senere</button>
+        </div>
+      </dialog>
       <div class="sub" id="st-overstyring"></div>
       <details><summary>Siste beslutninger</summary><div id="st-logg"></div></details>
     </div>
@@ -564,6 +577,7 @@ function tegnStyring(st) {
              : `Målet på ${nf(b.maal, 0)} % er anslått nådd.`) +
     (p && p.rekker_ikke ? ` <span class="err">Rekker ikke helt før avreise: det er bare ${p.timer.filter(x => !x.forbi).length} timer igjen.</span>` : "")
     : `<span class="muted">Legg inn batteriprosenten fra bilen, så regnes antall ladetimer ut.</span>`;
+  tegnBatterivalg(st);
   $("st-overstyring").textContent = o ? `${OVERSTYRING[o.type] || o.type}${o.type === "timer" ? ` (${o.timer})` : ""} gjelder til ${klokke(o.til)}.` : "Automatisk: de gunstigste timene før avreise.";
   if (st.tak && st.tak.kwh != null) $("st-overstyring").textContent += ` Timetak ${nf(st.tak.kwh, 1)} kWh (${st.tak.kilde}).`;
   $("st-logg").innerHTML = (st.logg || []).length ? tabell([
@@ -588,7 +602,48 @@ async function overstyr(type) {
     setTimeout(oppdater, 1500);
   } catch (e) { $("st-overstyring").innerHTML = `<span class="err">Klarte ikke å lagre: ${esc(e.message)}</span>`; }
 }
-let batteriEndret = false;  // ikke overskriv det brukeren holder på å skrive når statusen oppdateres
+let batteriEndret = false;
+// «Lade helt opp?»: når målet bare nås ved å heve kapasitetstrinnet, spør vi (én gang per innlagt prosent).
+let bvSpurt = null, bvVis = location.hash === "#batterivalg";
+function tegnBatterivalg(st) {
+  const v = st.batteri_valg, o = st.overstyring, b = st.batteri;
+  if (!v || !o || !b) { if ($("bv-dialog").open) $("bv-dialog").close(); return; }
+  const kl = klokke(st.plan.avreise).split(" ").pop();
+  if (v.svar !== null) {
+    $("st-batteri").innerHTML += v.svar
+      ? ` <span class="muted">Grensen er hevet til ${nf(v.hevet_til, 0)} kWh i timen for å nå ${nf(v.maal, 0)} %.</span>`
+      : ` <span class="muted">Holder grensen på ${nf(v.til, 0)} kWh i timen: rekker ca. ${v.prosent_under} % til ${kl}.</span>`;
+    return;
+  }
+  $("st-batteri").innerHTML += ` <a href="#batterivalg" id="bv-lenke">Velg om bilen skal lades helt opp</a>`;
+  $("bv-lenke").onclick = e => { e.preventDefault(); bvVis = true; tegnBatterivalg(st); };
+  $("bv-tekst").textContent = `Bilen er på ${nf(b.prosent_naa, 0)} %. Uten å gå over ${nf(v.til, 0)} kWh i noen time rekker den ` +
+    `ca. ${v.prosent_under} % til ${kl}. For å nå ${nf(v.maal, 0)} % må grensen heves til ${nf(v.hevet_til, 0)} kWh, ` +
+    `som koster ca. ${nf(v.ekstra_kr, 0)} kr ekstra i nettleie denne måneden` +
+    (v.rekker_hevet ? "." : `, og selv da rekker den ikke helt.`) + ` Uten svar holdes grensen.`;
+  $("bv-hold").textContent = `Hold grensen (ca. ${v.prosent_under} %)`;
+  $("bv-hev").textContent = `Lad til ${nf(v.maal, 0)} % (+${nf(v.ekstra_kr, 0)} kr)`;
+  if ((bvSpurt !== o.satt || bvVis) && !$("bv-dialog").open) {
+    bvSpurt = o.satt; bvVis = false;
+    $("bv-dialog").showModal();
+  }
+}
+async function svarBatterivalg(hev) {
+  $("bv-dialog").close();
+  if (location.hash === "#batterivalg") history.replaceState(null, "", location.pathname);
+  try {
+    const r = await fetch("api/overstyring", { method: "POST", headers: { "Content-Type": "application/json", "X-Lading": "1" },
+                                               body: JSON.stringify({ type: "batteri", hev }) });
+    if (!r.ok) throw new Error((await r.json()).feil || "HTTP " + r.status);
+    setTimeout(oppdater, 1000);
+  } catch (e) { $("st-overstyring").innerHTML = `<span class="err">Klarte ikke å lagre: ${esc(e.message)}</span>`; }
+}
+$("bv-hold").addEventListener("click", () => svarBatterivalg(false));
+$("bv-hev").addEventListener("click", () => svarBatterivalg(true));
+$("bv-senere").addEventListener("click", () => {
+  $("bv-dialog").close();
+  if (location.hash === "#batterivalg") history.replaceState(null, "", location.pathname);
+});  // ikke overskriv det brukeren holder på å skrive når statusen oppdateres
 document.querySelectorAll("#st-knapper button, #st-batteri-knapper button").forEach(b => b.addEventListener("click", () => overstyr(b.dataset.type)));
 ["st-prosent", "st-maal"].forEach(id => {
   $(id).addEventListener("input", () => { batteriEndret = true; });

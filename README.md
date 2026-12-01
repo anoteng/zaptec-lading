@@ -30,7 +30,7 @@ Prioriteringene er, i rekkefølge:
   dagtimer bare når natta ikke rekker. Planen samler timene i høyst to blokker, fordi laderen tåler få stopp.
 - **Kapasitetstrinn:** styringen sikter alltid på det laveste trinnet som fortsatt kan nås denne måneden. Et trinn
   gis opp når de tre høyeste døgntoppene (med husets vanlige døgntopp for dagene som gjenstår) passerer det, eller
-  når huset alene vanligvis ligger over. Rekker ikke bilen avreise under trinnet, heves taket ett trinn.
+  når huset alene vanligvis ligger over. Taket heves bare når du har sagt ja til å lade helt opp (se under).
 - **Effektvakt:** i hver ladetime settes ladestrømmen slik at timeforbruket for hele huset holder seg under
   timetaket, med en liten margin. Blir det for lite plass igjen, pauses ladingen resten av timen.
 - **Fasevakt:** strømmen senkes straks hvis en fase nærmer seg hovedsikringen.
@@ -45,9 +45,11 @@ Prioriteringene er, i rekkefølge:
   - **Lad nå:** full effekt uten trinngrense, til bilen kobles fra.
   - **Ikke lad i natt.**
   - **Annet antall timer** i natt.
-  - **Batteriprosent:** legg inn hva bilen viser og hvor høyt den skal lades, så regnes antall timer ut. Behovet
-    i kWh deles på vanlig ladefart (medianen av timer med full lading de siste 60 dagene). Siden viser anslått
-    batterinivå underveis, ut fra det laderen har levert. Gjelder til avreise, eller til bilen kobles fra.
+  - **Batteriprosent:** legg inn hva bilen viser og hvor høyt den skal lades (standard 80 %), så planlegges
+    behovet i kWh. Siden viser anslått batterinivå underveis, ut fra det laderen har levert. Gjelder til avreise,
+    eller til bilen kobles fra. Rekker ikke bilen målet uten å heve kapasitetstrinnet, spør siden om den skal
+    lades helt opp, med prisen for det. Er det ikke svart innen tre minutter, kommer spørsmålet som push-varsel
+    (lenka åpner dialogen når `LADING_VARSEL_LENKE` er satt). Uten svar holdes trinnet.
   - **Automatisk:** tilbake til planen.
 - **Sikkerhetsnett:**
   - Mangler data fra Pulse, lader den med forsiktig strøm.

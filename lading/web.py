@@ -73,7 +73,8 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
             return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
         try:
             d = await req.json()
-            o = styring.sett_overstyring(db, cfg, d.get("type"), d.get("timer"), d.get("prosent"), d.get("maal"))
+            o = styring.sett_overstyring(db, cfg, d.get("type"), d.get("timer"), d.get("prosent"), d.get("maal"),
+                                         d.get("hev"))
         except (ValueError, TypeError) as e:
             return web.json_response({"feil": str(e)}, status=400)
         log.info("overstyring: %s", o or "auto")

@@ -40,6 +40,7 @@ FART_MIN_KWH = 3.0    # timer med minst så mye lading brukes til å finne vanli
 FART_DAGER = 60
 PROFIL_DAGER = 14     # husets forbruksprofil og bilens vanlige behov regnes fra så mange dager
 BEHOV_MARGIN = 1.2    # planlegg litt mer enn snittet; bilen stopper selv når den er full
+VALG_VENT_MIN = 3     # push-varsel om «lade helt opp?» hvis ingen har svart på websiden innen så mange minutter
 
 
 def overstyring(db: DB, naa_ts: float) -> dict | None:
@@ -78,9 +79,17 @@ def batteribehov(db: DB, cfg: dict, o: dict, naa_ts: float) -> dict:
 
 
 def sett_overstyring(db: DB, cfg: dict, type_: str, timer: int | None = None,
-                     prosent: float | None = None, maal: float | None = None) -> dict | None:
+                     prosent: float | None = None, maal: float | None = None, hev: bool | None = None) -> dict | None:
     if type_ not in OVERSTYRINGER:
         raise ValueError(f"ukjent type {type_!r}, gyldige: {', '.join(OVERSTYRINGER)}")
+    if type_ == "batteri" and prosent is None and hev is not None:
+        # Svar på «lade helt opp?»: endrer bare valget i den batteriprosenten som gjelder.
+        o = db.hent("overstyring")
+        if not o or o.get("type") != "batteri":
+            raise ValueError("ingen batteriprosent er lagt inn")
+        o["hev"] = bool(hev)
+        db.lagre("overstyring", o)
+        return o
     if type_ == "auto":
         db.lagre("overstyring", None)
         return None
@@ -105,7 +114,8 @@ def sett_overstyring(db: DB, cfg: dict, type_: str, timer: int | None = None,
             raise ValueError("målet må være over batteriprosenten nå og høyst 100")
         denne = time_av(naa_dt.timestamp())
         r = db.en("SELECT kwh FROM time_lader WHERE time = ?", denne)
-        o.update(prosent=round(float(prosent), 1), maal=round(float(maal), 1), kwh_ved_start=r["kwh"] if r else 0.0)
+        o.update(prosent=round(float(prosent), 1), maal=round(float(maal), 1), kwh_ved_start=r["kwh"] if r else 0.0,
+                 hev=None if hev is None else bool(hev))
     db.lagre("overstyring", o)
     return o
 
@@ -159,7 +169,7 @@ def timetak(db: DB, cfg: dict, tilstand: Tilstand, naa_ts: float, hev: int = 0, 
         tak = max(min(grense, 3 * grense - andre[0] - andre[1]), idag_kwh)
         mulige.append((nr, grense, tak))
     nr, grense, tak = mulige[min(hev, len(mulige) - 1)]
-    ut = {"maal_trinn": nr, "trinn_til": grense, "hevet": hev > 0 and len(mulige) > 1,
+    ut = {"maal_trinn": nr, "trinn_til": grense, "kr": trinn[nr - 1]["kr"], "hevet": hev > 0 and len(mulige) > 1,
           "husets_dogntopp": round(topp, 2) if topp is not None else None,
           "maaned_trinn": m["trinn"]["nr"], "flere": len(mulige) - 1 > hev}
     if grense is None:
@@ -213,19 +223,30 @@ class Styring:
             return plan.lag(self.db, self.cfg, lokal(naa_ts), kwh=batteri["trenger_kwh"] if batteri else None,
                             kwh_vindu=dogn_kwh, tak=tak["kwh"], profil=profil["time"], fart=fart)
 
-        # Sikt på laveste mulige kapasitetstrinn. Rekker ikke bilen avreise under det, heves taket ett trinn av gangen.
+        # Sikt på laveste mulige kapasitetstrinn. Bare med batteriprosent kan taket heves for å nå målet, og bare
+        # når brukeren har sagt ja («lade helt opp?»). Ellers lades det som får plass under trinnet.
         tak = timetak(self.db, self.cfg, t, naa_ts, profil=profil)
         p = lag_plan(tak)
-        hev = 0
-        while p["rekker_ikke"] and tak.get("flere") and not (o and o["type"] == "timer") and hev < 3:
-            hev += 1
-            tak = timetak(self.db, self.cfg, t, naa_ts, hev=hev, profil=profil)
-            p = lag_plan(tak)
+        valg = None
+        if batteri and p["rekker_ikke"] and tak.get("flere"):
+            hev, tak2, p2 = 0, tak, p
+            while p2["rekker_ikke"] and tak2.get("flere") and hev < 3:
+                hev += 1
+                tak2 = timetak(self.db, self.cfg, t, naa_ts, hev=hev, profil=profil)
+                p2 = lag_plan(tak2)
+            kap, eta = sc["batteri_kwh"], sc["virkningsgrad"]
+            valg = {"svar": o.get("hev"), "maal": batteri["maal"],
+                    "prosent_under": round(min(batteri["maal"], batteri["prosent_naa"] + p["planlagt_kwh"] * eta / kap * 100)),
+                    "trinn": tak["maal_trinn"], "til": tak["trinn_til"],
+                    "hevet_trinn": tak2["maal_trinn"], "hevet_til": tak2["trinn_til"],
+                    "ekstra_kr": tak2["kr"] - tak["kr"], "rekker_hevet": not p2["rekker_ikke"]}
+            if o.get("hev"):
+                tak, p = tak2, p2
         p["dogn_kwh"] = dogn_kwh
         denne = time_av(naa_ts)
         ferdig = self.db.hent(FERDIG)
         ut = {"ts": naa_ts, "overstyring": o, "plan": p, "tak": tak, "lade": False, "strom": None, "grunn": "",
-              "ferdig": ferdig, "batteri": batteri}
+              "ferdig": ferdig, "batteri": batteri, "batteri_valg": valg}
 
         if o and o["type"] == "pause":
             ut["grunn"] = "pauset manuelt"
@@ -337,6 +358,23 @@ class Styring:
             self.db.lagre(FERDIG, {"ts": naa_ts, "okt_kwh": okt, "grunn": grunn})
             log.info("bilen er full: %s (%.1f kWh denne tilkoblingen)", grunn, okt or 0)
 
+    async def _varsle_batterivalg(self, u: dict, naa_ts: float):
+        """Spør med push-varsel om bilen skal lades helt opp når det krever høyere trinn og ingen har svart.
+
+        Websiden spør selv med en gang; varselet sendes bare hvis det ikke er svart innen VALG_VENT_MIN
+        (f.eks. når batteriprosenten kommer automatisk fra bilen).
+        """
+        v, o = u.get("batteri_valg"), u.get("overstyring")
+        if not v or v["svar"] is not None or not o or o.get("varslet") or naa_ts - o["satt"] < VALG_VENT_MIN * 60:
+            return
+        o["varslet"] = naa_ts
+        self.db.lagre("overstyring", o)
+        b = u["batteri"]
+        tekst = (f"Bilen er på {b['prosent_naa']:.0f} %. Under {v['til']:g} kWh i timen rekker den ca. {v['prosent_under']} % "
+                 f"til {lokal(u['plan']['avreise']):%H:%M}. Til {v['maal']:.0f} % må grensen heves til {v['hevet_til']:g} kWh, "
+                 f"ca. {v['ekstra_kr']:.0f} kr ekstra i nettleie denne måneden. Uten svar holdes grensen.")
+        await varsel.send("Lading: lade helt opp?", tekst, "default", "battery", lenke_til="#batterivalg")
+
     async def steg(self):
         naa_ts = time.time()
         lader = self.tilstand.lader or {}
@@ -361,6 +399,7 @@ class Styring:
         if "Eco-modus" in inst.get("funksjoner", []):
             u["advarsler"].append("Eco-modus er på i Zaptec og styrer ladingen selv. Slå den av før aktiv styring.")
         self.tilstand.styring = u
+        await self._varsle_batterivalg(u, naa_ts)
         if lader.get("ts") is None or naa_ts - lader["ts"] > 300:
             u["handling"] = "venter på status fra laderen"
             return

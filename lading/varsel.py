@@ -30,13 +30,13 @@ def oppsett(cfg: dict, http: aiohttp.ClientSession):
         log.info("ingen varselkanal satt opp (NTFY_URL); varsler logges bare")
 
 
-async def _ntfy(tittel: str, tekst: str, prioritet: str, tagger: str):
+async def _ntfy(tittel: str, tekst: str, prioritet: str, tagger: str, lenke_til: str = ""):
     # JSON-publisering: tål æøå i tittelen (HTTP-headere bør være ASCII).
     u = urlsplit(_oppsett["url"])
     data = {"topic": u.path.strip("/"), "title": tittel, "message": tekst,
             "priority": PRIORITET.get(prioritet, 3), "tags": [t for t in tagger.split(",") if t]}
     if _oppsett["lenke"]:
-        data["click"] = _oppsett["lenke"]
+        data["click"] = _oppsett["lenke"] + lenke_til
     headere = {"Authorization": f"Bearer {_oppsett['token']}"} if _oppsett["token"] else {}
     http = _oppsett["http"]
     async with http.post(f"{u.scheme}://{u.netloc}/", json=data, headers=headere,
@@ -45,11 +45,12 @@ async def _ntfy(tittel: str, tekst: str, prioritet: str, tagger: str):
             raise RuntimeError(f"ntfy svarte HTTP {r.status}")
 
 
-async def send(tittel: str, tekst: str, prioritet: str = "default", tagger: str = "electric_plug"):
+async def send(tittel: str, tekst: str, prioritet: str = "default", tagger: str = "electric_plug", lenke_til: str = ""):
+    """`lenke_til` legges bak varsel-lenka (f.eks. «#batterivalg»), så siden kan åpne riktig dialog."""
     log.info("varsel [%s] %s: %s", prioritet, tittel, tekst)
     try:
         if _oppsett["url"] and _oppsett["http"]:
-            await _ntfy(tittel, tekst, prioritet, tagger)
+            await _ntfy(tittel, tekst, prioritet, tagger, lenke_til)
             return
         if not shutil.which(SKRIPT):
             return

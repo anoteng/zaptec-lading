@@ -32,14 +32,16 @@ curl -s -X POST http://127.0.0.1:8093/api/overstyring \
 3. **Forklar konsekvensen av «lad nå».** Den lader for fullt og ignorerer taket for kapasitetstrinnet.
    Midt på dagen kan det løfte hele månedens nettleie ett trinn, typisk 100–200 kr/mnd ekstra (se
    `maaned.trinn` og `maaned.tak_idag`). Foreslå heller `batteri` (eller `timer`) hvis brukeren bare vil ha mer lading i natt.
-4. **Ikke veksle fram og tilbake.**
+4. **«Lade helt opp?» (`styring.batteri_valg`) er brukerens valg.** Forklar prisen (`ekstra_kr`) og hva bilen
+   rekker uten (`prosent_under`), og send `hev` bare når brukeren har svart.
+5. **Ikke veksle fram og tilbake.**
    - Hver overgang mellom lading og pause bruker et av laderens få stopp per tilkobling (Zaptec Go tåler 5).
      Etter `maks_stopp` lader styringen på minimum i stedet for å pause.
    - Styringen venter minst 10 minutter mellom pause og gjenopptak, og øker strømmen høyst hvert 15. minutt.
      En endring kan derfor ta flere minutter før den synes på laderen.
-5. **Bekreft etterpå.** Etter en POST kan du lese `/api/status` igjen etter 10–20 sekunder.
+6. **Bekreft etterpå.** Etter en POST kan du lese `/api/status` igjen etter 10–20 sekunder.
    `styring.handling` og `styring.logg` viser hva som faktisk ble gjort, og om kommandoen lyktes (`utfort`, `feil`).
-6. **Sjekk modus.** Er `styring.modus` lik `dryrun`, sendes ingen kommandoer til laderen; da logges bare hva den
+7. **Sjekk modus.** Er `styring.modus` lik `dryrun`, sendes ingen kommandoer til laderen; da logges bare hva den
    ville gjort. Er den `av`, styres ingenting. Modus kan ikke endres via API-et.
 
 ## Endepunkter
@@ -81,6 +83,7 @@ De viktigste feltene:
 | `overstyring` | `null` (automatisk) eller `{type, satt, til, timer?, prosent?, maal?}` |
 | `batteri` | `null`, eller ved `batteri`-overstyring: `prosent` (lagt inn), `maal`, `prosent_naa` (anslått), `levert_kwh` siden, `trenger_kwh`, `kwh_per_time` (vanlig ladefart) og `timer` som trengs fra nå |
 | `maal_prosent` | Standard mål for batteriprosent |
+| `batteri_valg` | `null`, eller når målet bare nås ved å heve kapasitetstrinnet: `svar` (`null` = ikke svart, `true` = hev, `false` = hold), `maal`, `prosent_under` (det som rekkes under trinnet), `til` og `hevet_til` (kWh-grensene), `ekstra_kr` (nettleie ekstra denne måneden) og `rekker_hevet` |
 | `plan.valgte` | Starttidspunktene for de planlagte ladetimene |
 | `plan.timer[]` | Hver time fram til avreise: `start`, `energiledd`, `spot`, `valgt`, `ladet_kwh`, `forbi` |
 | `plan.antall`, `plan.brukt`, `plan.avreise` | Ønsket antall ladetimer, hvor mange som allerede er ladet, og avreisetid |
@@ -114,7 +117,8 @@ Tjenesten sender selv push-varsel.
 
 ### `POST /api/overstyring`: styr ladingen
 
-Body: `{"type": "<type>"}`, for `timer` også `"timer": N`, og for `batteri` også `"prosent": P` og eventuelt `"maal": M`.
+Body: `{"type": "<type>"}`, for `timer` også `"timer": N`, og for `batteri` også `"prosent": P` og eventuelt `"maal": M`
+og `"hev": true/false`. Svar på «lade helt opp?» uten å legge inn prosenten på nytt: `{"type": "batteri", "hev": true}`.
 
 | `type` | Virkning | Varer til |
 |---|---|---|
@@ -122,7 +126,7 @@ Body: `{"type": "<type>"}`, for `timer` også `"timer": N`, og for `batteri` ogs
 | `lad_naa` | Lader nå med full strøm, **uten** tak for kapasitetstrinnet. Fasevakta gjelder fortsatt | 12 timer, eller til bilen kobles fra |
 | `pause` | Ingen lading | Neste avreise (standard 07:00) |
 | `timer` | `timer` = 0–24 ladetimer i vinduet fram til neste avreise. Timer som allerede er ladet, teller med | Neste avreise |
-| `batteri` | `prosent` = batterinivået bilen viser nå (0–100), `maal` = ønsket nivå (standard `maal_prosent`, 100). Timer regnes ut fra behovet i kWh (`batteri_kwh`, `virkningsgrad`) og vanlig ladefart, og de gunstigste velges | Neste avreise, eller til bilen kobles fra |
+| `batteri` | `prosent` = batterinivået bilen viser nå (0–100), `maal` = ønsket nivå (standard `maal_prosent`, 80). Behovet i kWh (`batteri_kwh`, `virkningsgrad`) fylles i de gunstigste timene under kapasitetstrinnet. Krever målet et høyere trinn, heves grensen bare med `hev: true` (se `styring.batteri_valg`); ellers lades det som får plass | Neste avreise, eller til bilen kobles fra |
 
 En ny overstyring erstatter den forrige. Bare én kan gjelde om gangen.
 
