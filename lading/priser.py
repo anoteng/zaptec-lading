@@ -1,7 +1,12 @@
-"""Spotpriser fra hvakosterstrommen.no (eks. mva)."""
+"""Spotpriser fra hvakosterstrommen.no (eks. mva).
+
+Prisene for neste døgn publiseres litt etter kl. 13. Løkka sjekker databasen hvert 15. minutt, men laster bare ned
+et døgn som mangler: i praksis én gang i døgnet, rett etter at morgendagens priser er publisert.
+"""
 import asyncio
 import datetime as dt
 import logging
+import time
 
 import aiohttp
 
@@ -68,9 +73,18 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSessio
                 if not har_dag(db, d):
                     if await hent_dag(http, db, d, omr):
                         log.info("hentet spotpriser for %s", d)
+                        db.lagre("priser_hentet", time.time())
             await historikk(http, db, cfg, kilde, feilet)
-            mangler_morgen = naa().hour >= 13 and not har_dag(db, idag + dt.timedelta(days=1))
-            kilde.ok("venter på morgendagens priser" if mangler_morgen else "oppdatert")
+            morgen = idag + dt.timedelta(days=1)
+            if har_dag(db, morgen):
+                info = "har priser til og med i morgen"
+            elif naa().hour >= 13:
+                info = "venter på morgendagens priser (sjekker hvert 15. minutt)"
+            else:
+                info = "har dagens priser; morgendagens kommer etter kl. 13"
+            kilde.ok(info)
+            # «Sist OK» skal vise når prisene sist ble lastet ned, ikke den lokale sjekken hvert 15. minutt.
+            kilde.sist_ok = db.hent("priser_hentet") or kilde.sist_ok
         except asyncio.CancelledError:
             raise
         except Exception as e:
