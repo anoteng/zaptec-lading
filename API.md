@@ -277,6 +277,18 @@ Send bare det som skal endres:
 `GET /api/tuya/innlogging` viser hvilke apparater som er koblet til (`satt`, `enheter`). Tilkoblingen gjøres av
 brukeren på websiden med Smart Life-appen; en assistent skal ikke starte eller fjerne den.
 
+### Varmtvannsbereder (bare lesing)
+
+`/api/status` → `bereder` (`null` når ingen Shelly er satt opp). Det finnes ingen styring av berederen i API-et.
+
+| Felt | Betyr |
+|---|---|
+| `rele` | Shelly-releet er på (berederen *kan* varme) |
+| `varmer`, `effekt_w` | Elementet trekker strøm nå (over 200 W), og effekten |
+| `sist_varmet`, `sist_full` | Epoch for sist den varmet, og sist termostaten slo av etter en oppvarming (tanken var full) |
+| `ts` | Tidspunkt for siste avlesing |
+| `historikk` | Siste 48 timer: `[[time, kWh, minutter med varme], …]` |
+
 ### `GET /helse`
 
 `200 {"ok": true}` når Tibber og Zaptec svarer, ellers `503 {"ok": false}`.
@@ -304,6 +316,7 @@ brukeren på websiden med Smart Life-appen; en assistent skal ikke starte eller 
 | Brukte vi mye fordi det var kaldt? | `/api/regning`: `graddager` per måned, og `temperatur.modell` (`b`, `r2`) |
 | Fyrte vi med ved i går? | `/api/regning`: `temperatur.dogn[]` (`ved`) |
 | Hvor mye strøm bruker varmepumpen? | `varmepumpe.energi.idag_kwh`, og `timer[].vp` per time |
+| Varmer berederen nå? Hvor mye brukte den i dag? | `bereder.varmer`, `bereder.historikk` |
 | Hvor fuktig er det inne / i kjelleren? | `tuya.enheter[].fukt` (og `.temp`), med `navn` |
 | Må tanken tømmes eller fylles? | `tuya.enheter[].varsler` |
 | Er vi nær neste kapasitetstrinn? | `effektvarsel.niva`, `effektvarsel.prognose` mot `effektvarsel.grense` |

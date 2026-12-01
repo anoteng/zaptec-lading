@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS time_klima (      -- timesnitt av ute-, inne- og øns
   time INTEGER PRIMARY KEY, ute REAL, inne REAL, satt REAL);
 CREATE TABLE IF NOT EXISTS time_fukt (      -- timesnitt fra luftfukter/avfukter (Tuya, lokalt); paa = andel av målingene enheten var på
   time INTEGER, enhet TEXT, fukt REAL, temp REAL, paa REAL, n INTEGER, PRIMARY KEY (time, enhet));
+CREATE TABLE IF NOT EXISTS time_bereder (   -- varmtvannsbereder via Shelly: energi, sekunder med varme / releet på, høyeste effekt
+  time INTEGER PRIMARY KEY, kwh REAL, varme_sek REAL, rele_sek REAL, maks_w REAL);
 CREATE TABLE IF NOT EXISTS vaer_varsel (     -- værvarsel per time (Open-Meteo), siste henting
   time INTEGER PRIMARY KEY, ute REAL, hentet INTEGER);
 CREATE TABLE IF NOT EXISTS lader_maaler (    -- laderens signerte MID-måler

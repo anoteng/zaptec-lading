@@ -138,6 +138,11 @@ lenke = ""                 # åpnes når man trykker på varselet, f.eks. https:
 [vaer]
 posisjon = ""
 
+# Varmtvannsbereder bak et Shelly-rele med effektmåling (Gen2 eller nyere), lest lokalt. Foreløpig bare avlesing.
+# Passord (hvis innlogging er slått på i Shellyen) i .env: SHELLY_PASSORD. Gi Shellyen fast IP i ruteren.
+[bereder]
+adresse = ""               # f.eks. 192.168.1.50; tom = av
+
 [web]
 host = "127.0.0.1"         # IKKE 0.0.0.0: websiden har ingen innlogging
 port = 8093
