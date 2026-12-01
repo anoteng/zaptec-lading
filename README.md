@@ -23,12 +23,16 @@ Prioriteringene er, i rekkefølge:
 - Avregnede timeverdier fra Elvia (valgfritt), for å kontrollere og fylle hull i Pulse-dataene.
 
 **Ladestyring** (`modus = "aktiv"`)
-- **Plan:** velger de *N* gunstigste timene fra kl. 12 dagen før til avreise (standard 6 timer og avreise 07:00).
-  Lav nettleie kommer først, så lav spotpris. Timer som allerede er ladet i perioden, teller med. Planen samler
-  timene i høyst to blokker, fordi laderen tåler få stopp per tilkobling.
+- **Plan i kWh:** behovet er bilens vanlige forbruk (snitt per døgn de siste 14 dagene, pluss 20 %), eller det som
+  trengs fra batteriprosenten du legger inn. Behovet fylles i de gunstigste timene fra kl. 12 dagen før til avreise
+  (standard 07:00): lav nettleie først, så lav spotpris. Hver time har plass til timetaket minus husets vanlige
+  forbruk den klokketimen, så under et lavt trinn lader bilen med lav effekt over mange nattetimer, og bruker
+  dagtimer bare når natta ikke rekker. Planen samler timene i høyst to blokker, fordi laderen tåler få stopp.
+- **Kapasitetstrinn:** styringen sikter alltid på det laveste trinnet som fortsatt kan nås denne måneden. Et trinn
+  gis opp når de tre høyeste døgntoppene (med husets vanlige døgntopp for dagene som gjenstår) passerer det, eller
+  når huset alene vanligvis ligger over. Rekker ikke bilen avreise under trinnet, heves taket ett trinn.
 - **Effektvakt:** i hver ladetime settes ladestrømmen slik at timeforbruket for hele huset holder seg under
-  grensen for månedens kapasitetstrinn, med en liten margin. De første ti dagene i måneden brukes forrige måneds
-  trinn som gulv. Blir det for lite plass igjen, pauses ladingen resten av timen.
+  timetaket, med en liten margin. Blir det for lite plass igjen, pauses ladingen resten av timen.
 - **Fasevakt:** strømmen senkes straks hvis en fase nærmer seg hovedsikringen.
 - **Bilen full:** stopper bilen ladingen selv etter å ha ladet i denne tilkoblingen (i 10 minutter), eller
   trekker den under 0,5 kW i 30 minutter, regnes den som full. Da prøver ikke styringen å starte ladingen igjen
@@ -426,7 +430,7 @@ Databasen vokser med ca. 9 000 rader i døgnet, noen hundre MB i året.
 
 ## Begrensninger
 
-- Bilen melder ikke batterinivå. Uten innlagt batteriprosent brukes et fast antall ladetimer per natt.
+- Bilen melder ikke batterinivå. Uten innlagt batteriprosent planlegges bilens vanlige forbruk de siste 14 dagene.
 - Tariffen som følger med, er Elvias. Henting av timeverdier fra nettselskapet virker bare for Elvia.
 - Én lader og én bil.
 - Fasevakta ser på L1 og L3. Det er det måleren gir i IT-nett.

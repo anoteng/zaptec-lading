@@ -85,7 +85,12 @@ De viktigste feltene:
 | `plan.timer[]` | Hver time fram til avreise: `start`, `energiledd`, `spot`, `valgt`, `ladet_kwh`, `forbi` |
 | `plan.antall`, `plan.brukt`, `plan.avreise` | Ønsket antall ladetimer, hvor mange som allerede er ladet, og avreisetid |
 | `plan.rekker_ikke` | `true` når det trengs flere timer enn det er igjen før avreise |
-| `tak.kwh` | Timetaket styringen holder huset under |
+| `tak.kwh` | Timetaket styringen holder huset under (kWh i klokketimen) |
+| `tak.maal_trinn`, `tak.trinn_til`, `tak.kilde` | Kapasitetstrinnet styringen sikter på, grensen og forklaring. `tak.hevet` er `true` når taket er hevet for å rekke avreise |
+| `tak.husets_dogntopp` | Husets vanlige døgntopp uten elbil (median siste 14 dager), kWh |
+| `plan.behov_kwh`, `plan.planlagt_kwh`, `plan.ladet_kwh` | kWh som trengs fra nå, kWh de valgte timene gir plass til, og kWh ladet i vinduet så langt |
+| `plan.dogn_kwh` | Vanlig ladebehov per døgn (uten batteriprosent) |
+| `plan.timer[].plass_kwh` | Forventet plass til lading i timen, ut fra taket og husets vanlige forbruk |
 | `stopp_i_okt` | Stopp brukt i denne tilkoblingen |
 | `ferdig` | `null`, eller `{ts, okt_kwh, grunn}` når bilen er registrert som full i denne tilkoblingen. Da lader ikke styringen mer før bilen kobles fra. `lad_naa`, `timer` eller `batteri` nullstiller den |
 | `advarsler[]` | F.eks. at Eco-modus er på i Zaptec |
@@ -136,6 +141,7 @@ Første kall etter omstart kan ta et par sekunder. Senere kall går raskt.
 | `elbil.kapasitet_ekstra` | Ekstra kapasitetsledd ladingen har kostet, i kr |
 | `elbil.okter[]` | Ladeøkter, nyeste først. `pagar: true` betyr at økta pågår |
 | `elbil.maaneder[]` | Per måned: `kwh`, `energi_kr`, `ekstra_kr` og `sum` |
+| `elbil.snitt_maaned` | Snitt per måned: `sum` (kr) = `energi_kr` (skalert fra antall dager) + `kapasitet_kr` (snitt av månedene), `kwh`, og `dager` med data |
 | `forutsetninger` | Gjeldende strømavtale, støtteordning og mva |
 | `inneverende.temperatur` | Om prognosen er justert for værvarselet: `modell`, `ref_ute`, `varsel_ute`, `timer_justert`, `justering_kwh` |
 | `temperatur.dogn[]` | Hele døgn med utetemperatur: `dato`, `ute`, `inne`, `hus`, `lader`, `vp`, `uten_bil` (kWh), `ved` (vedfyring), `ved_timer` |
@@ -298,11 +304,12 @@ brukeren på websiden med Smart Life-appen; en assistent skal ikke starte eller 
 | Må tanken tømmes eller fylles? | `tuya.enheter[].varsler` |
 | Er vi nær neste kapasitetstrinn? | `effektvarsel.niva`, `effektvarsel.prognose` mot `effektvarsel.grense` |
 | Hva blir strømregningen? | `/api/regning`: `inneverende.prognose.sum` |
-| Hva har elbilen kostet? | `/api/regning`: `elbil.totalt.sum + elbil.kapasitet_ekstra` |
+| Hva har elbilen kostet? | `/api/regning`: `elbil.totalt.sum + elbil.kapasitet_ekstra`; per måned `elbil.maaneder[].sum`, snitt `elbil.snitt_maaned.sum` |
+| Hvilket kapasitetstrinn sikter den på? | `styring.tak.maal_trinn` og `styring.tak.kilde` |
 
 ## Begrensninger
 
-- **Bilen:** batterinivå meldes ikke. Uten innlagt batteriprosent brukes et fast antall ladetimer per natt.
+- **Bilen:** batterinivå meldes ikke. Uten innlagt batteriprosent planlegges bilens vanlige forbruk de siste 14 dagene.
   Med `batteri` er nivået underveis et anslag ut fra levert energi og `virkningsgrad`.
 - **Laderen:** ladestrømmen i ampere kan ikke settes direkte, og det finnes ikke noe kWh-mål.
 - **Varmepumpen:** styres via MELCloud Home sitt uoffisielle API, med noen sekunders forsinkelse.

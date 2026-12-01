@@ -108,13 +108,12 @@ fastbelop = 0
 # Start med dryrun og følg med på «Siste beslutninger» på websiden før du slår på aktiv.
 [styring]
 modus = "dryrun"
-timer_per_dogn = 6         # antatt ladebehov til vi har batterinivå fra bilen
+timer_per_dogn = 6         # ladebehov (timer × vanlig ladefart) før det finnes noen dagers ladehistorikk
 avreise = "07:00"          # ladingen planlegges fra vindu_fra dagen før til avreise
 vindu_fra = 12
 ladetime_min_kwh = 1.0     # en time teller som ladet når laderen har levert minst dette
 maks_blokker = 2           # flere separate ladeblokker enn dette gir sammenhengende plan (få stopp)
 margin_kwh = 0.3           # hold timeforbruket så mye under grensen for kapasitetstrinnet
-tak_tidlig_dager = 10      # før så mange dager i måneden brukes forrige måneds trinn som gulv for taket
 volt = 230                 # bilen lader enfaset: effekt ≈ ampere × volt
 min_strom = 6
 maks_strom = 30

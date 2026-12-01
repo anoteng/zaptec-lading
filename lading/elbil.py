@@ -14,6 +14,7 @@ from .tilstand import Tilstand
 
 MIN_KWH = 0.05      # timer med mindre enn dette regnes ikke som lading
 OKT_PAUSE_T = 3     # timer uten lading før en ny økt starter
+DAGER_PER_MND = 365.25 / 12
 
 
 def _okt(cfg: dict, timer: list[tuple[int, float]], spot: dict[int, float]) -> dict:
@@ -71,5 +72,12 @@ def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
         maaneder.append({**kap, "kwh": m["kwh"], "energi_kr": m["sum"], "sum": round(m["sum"] + kap["ekstra_kr"], 2),
                          "ore_per_kwh": m["ore_per_kwh"]})
         d = regning.neste_maaned(d)
+    # Snitt per måned: energien skaleres fra antall dager med laderdata; kapasitetsleddet er et månedsbeløp, så
+    # det tas som snittet over månedene (inneværende måned teller med det den ligger an til så langt).
+    dager = max(1.0, (time.time() - forste) / 86400)
+    energi = sum(m["energi_kr"] for m in maaneder) / dager * DAGER_PER_MND
+    kap = sum(m["ekstra_kr"] for m in maaneder) / len(maaneder) if maaneder else 0.0
+    snitt = {"sum": round(energi + kap, 2), "energi_kr": round(energi, 2), "kapasitet_kr": round(kap, 2),
+             "kwh": round(sum(m["kwh"] for m in maaneder) / dager * DAGER_PER_MND, 1), "dager": round(dager)}
     return {"fra": forste, "totalt": totalt, "kapasitet_ekstra": sum(m["ekstra_kr"] for m in maaneder),
-            "okter": list(reversed(ut_okter)), "maaneder": maaneder}
+            "snitt_maaned": snitt, "okter": list(reversed(ut_okter)), "maaneder": maaneder}

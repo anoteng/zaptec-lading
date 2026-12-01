@@ -38,6 +38,8 @@ TRIKLE_KW = 0.5
 MIN_OKT_KWH = 0.5     # bilen må ha ladet litt i denne tilkoblingen
 FART_MIN_KWH = 3.0    # timer med minst så mye lading brukes til å finne vanlig ladefart
 FART_DAGER = 60
+PROFIL_DAGER = 14     # husets forbruksprofil og bilens vanlige behov regnes fra så mange dager
+BEHOV_MARGIN = 1.2    # planlegg litt mer enn snittet; bilen stopper selv når den er full
 
 
 def overstyring(db: DB, naa_ts: float) -> dict | None:
@@ -108,25 +110,77 @@ def sett_overstyring(db: DB, cfg: dict, type_: str, timer: int | None = None,
     return o
 
 
-def timetak(db: DB, cfg: dict, tilstand: Tilstand, naa_ts: float) -> dict:
-    """Grensen for kWh i denne klokketimen så månedens kapasitetstrinn ikke øker.
+def husprofil(db: DB, naa_ts: float, dager: int = PROFIL_DAGER) -> dict:
+    """Husets forbruk uten elbilen de siste dagene: snitt per klokketime og typisk døgntopp (median)."""
+    til = time_av(naa_ts)
+    per_time: dict[int, list[float]] = {}
+    dogn: dict[dt.date, float] = {}
+    for t, v in status.timeserie(db, til - dager * 86400, til).items():
+        if v.get("hus") is None:
+            continue
+        kwh = max(0.0, v["hus"] - (v.get("lader") or 0.0))
+        per_time.setdefault(lokal(t).hour, []).append(kwh)
+        d = lokal(t).date()
+        dogn[d] = max(dogn.get(d, 0.0), kwh)
+    topper = sorted(dogn.values())
+    return {"time": {h: sum(x) / len(x) for h, x in per_time.items()},
+            "dogntopp": topper[len(topper) // 2] if len(topper) >= 3 else None}
 
-    Tidlig i måneden er topp-3 basert på få dager, så trinnet fra forrige måned brukes som gulv.
+
+def timetak(db: DB, cfg: dict, tilstand: Tilstand, naa_ts: float, hev: int = 0, profil: dict | None = None) -> dict:
+    """Grensen for kWh i denne klokketimen: sikter på det laveste kapasitetstrinnet som fortsatt kan nås.
+
+    Et trinn droppes når månedens tre høyeste døgntopper allerede har passert det (de gjenstående dagene regnes
+    med husets vanlige døgntopp), eller når huset alene vanligvis har høyere døgntopp (da er det urealistisk). Dagens tak er trinnets grense, men lavere hvis
+    to tidligere dager allerede har brukt av «budsjettet» (snittet av tre høyeste skal holde seg under).
+    `hev` går så mange trinn opp, for å rekke avreise når det laveste trinnet ikke gir plass nok.
     """
     sc = cfg["styring"]
     idag = lokal(naa_ts).date()
     m = status.maaned(db, cfg, status.time_prognose(tilstand, naa_ts), idag)
-    grense, kilde = m["trinn"]["til"], "denne måneden"
-    if idag.day <= sc["tak_tidlig_dager"]:
-        forrige = (idag.replace(day=1) - dt.timedelta(days=1)).replace(day=1)
-        serie = status.timeserie(db, maanedstart(forrige), maanedstart(idag.replace(day=1)))
-        snitt = status.topp3_snitt([v["kwh"] for v in status.dognmaks(serie).values()])
-        tr = status.trinn_for(snitt, tariff.for_dato(cfg, idag)["trinn"])
-        if grense is not None and (tr["til"] is None or tr["til"] > grense):
-            grense, kilde = tr["til"], "forrige måned (tidlig i måneden)"
+    trinn = tariff.for_dato(cfg, idag)["trinn"]
+    dogn = {d["dato"]: d["kwh"] for d in m["dognmaks"]}
+    idag_kwh = dogn.pop(idag.isoformat(), 0.0)
+    topp = (profil or husprofil(db, naa_ts))["dogntopp"]
+    # Dagene som gjenstår, får minst husets vanlige døgntopp. De teller med når vi vurderer hva som kan nås.
+    neste_mnd = (idag.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    fremtid = [topp] * min(3, (neste_mnd - idag).days - 1) if topp is not None else []
+    andre = sorted(list(dogn.values()) + fremtid, reverse=True) + [0.0, 0.0, 0.0]
+    mulige = []
+    for nr, tr in enumerate(trinn, 1):
+        grense = tr["til"]
+        if math.isinf(grense):
+            mulige.append((nr, None, None))
+            break
+        if sum(sorted(andre[:3] + [idag_kwh], reverse=True)[:3]) >= 3 * grense:
+            continue  # nås ikke lenger denne måneden
+        if topp is not None and topp >= grense:
+            continue  # huset alene ligger vanligvis over
+        tak = max(min(grense, 3 * grense - andre[0] - andre[1]), idag_kwh)
+        mulige.append((nr, grense, tak))
+    nr, grense, tak = mulige[min(hev, len(mulige) - 1)]
+    ut = {"maal_trinn": nr, "trinn_til": grense, "hevet": hev > 0 and len(mulige) > 1,
+          "husets_dogntopp": round(topp, 2) if topp is not None else None,
+          "maaned_trinn": m["trinn"]["nr"], "flere": len(mulige) - 1 > hev}
     if grense is None:
-        return {"kwh": None, "trinn_til": None, "kilde": kilde}
-    return {"kwh": round(grense - sc["margin_kwh"], 2), "trinn_til": grense, "kilde": kilde}
+        return {**ut, "kwh": None, "kilde": "ingen trinngrense"}
+    kilde = f"sikter på trinn {nr} (under {grense:g} kWh)"
+    if tak < grense:
+        kilde += ", lavere i dag fordi andre dager har brukt av snittet"
+    if ut["hevet"]:
+        kilde += ", hevet for å rekke avreise"
+    return {**ut, "kwh": round(tak - sc["margin_kwh"], 2), "kilde": kilde}
+
+
+def ladebehov(db: DB, cfg: dict, naa_ts: float) -> float:
+    """Vanlig ladebehov per døgn: elbilens snitt siste dager, med litt margin. Uten historikk: timer × fart."""
+    til = time_av(naa_ts)
+    forste = db.en("SELECT MIN(time) t FROM time_lader")["t"]
+    if forste is None or til - forste < 3 * 86400:
+        return cfg["styring"]["timer_per_dogn"] * ladefart(db, cfg, naa_ts)
+    fra = max(forste, til - PROFIL_DAGER * 86400)
+    kwh = db.en("SELECT COALESCE(SUM(kwh), 0) k FROM time_lader WHERE time >= ? AND time < ?", fra, til)["k"]
+    return round(kwh / ((til - fra) / 86400) * BEHOV_MARGIN, 1)
 
 
 class Styring:
@@ -149,12 +203,26 @@ class Styring:
         sc, t = self.sc, self.tilstand
         o = overstyring(self.db, naa_ts)
         batteri = batteribehov(self.db, self.cfg, o, naa_ts) if o and o["type"] == "batteri" else None
-        if batteri:
-            p = plan.lag(self.db, self.cfg, lokal(naa_ts), behov=batteri["timer"])
-        else:
-            p = plan.lag(self.db, self.cfg, lokal(naa_ts), o["timer"] if o and o["type"] == "timer" else sc["timer_per_dogn"])
+        profil = husprofil(self.db, naa_ts)
+        fart = ladefart(self.db, self.cfg, naa_ts)
+        dogn_kwh = None if batteri or (o and o["type"] == "timer") else ladebehov(self.db, self.cfg, naa_ts)
+
+        def lag_plan(tak: dict) -> dict:
+            if o and o["type"] == "timer":
+                return plan.lag(self.db, self.cfg, lokal(naa_ts), o["timer"])
+            return plan.lag(self.db, self.cfg, lokal(naa_ts), kwh=batteri["trenger_kwh"] if batteri else None,
+                            kwh_vindu=dogn_kwh, tak=tak["kwh"], profil=profil["time"], fart=fart)
+
+        # Sikt på laveste mulige kapasitetstrinn. Rekker ikke bilen avreise under det, heves taket ett trinn av gangen.
+        tak = timetak(self.db, self.cfg, t, naa_ts, profil=profil)
+        p = lag_plan(tak)
+        hev = 0
+        while p["rekker_ikke"] and tak.get("flere") and not (o and o["type"] == "timer") and hev < 3:
+            hev += 1
+            tak = timetak(self.db, self.cfg, t, naa_ts, hev=hev, profil=profil)
+            p = lag_plan(tak)
+        p["dogn_kwh"] = dogn_kwh
         denne = time_av(naa_ts)
-        tak = timetak(self.db, self.cfg, t, naa_ts)
         ferdig = self.db.hent(FERDIG)
         ut = {"ts": naa_ts, "overstyring": o, "plan": p, "tak": tak, "lade": False, "strom": None, "grunn": "",
               "ferdig": ferdig, "batteri": batteri}
@@ -166,8 +234,10 @@ class Styring:
         ferdig = ferdig if not lad_naa else None
         if not lad_naa and not ferdig and denne not in p["valgte"]:
             nest = next((s for s in p["valgte"] if s > denne), None)
-            if batteri and not batteri["timer"]:
+            if batteri and batteri["trenger_kwh"] <= 0.1:
                 ut["grunn"] = f"batteriet er anslått å være på {batteri['prosent_naa']:.0f} % (mål {batteri['maal']:.0f} %)"
+            elif not nest and p.get("behov_kwh") == 0:
+                ut["grunn"] = "dagens ladebehov er dekket"
             else:
                 ut["grunn"] = f"venter til {lokal(nest):%H:%M}" if nest else "ingen flere ladetimer før avreise"
             return ut

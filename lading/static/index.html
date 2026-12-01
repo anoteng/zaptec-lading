@@ -186,6 +186,7 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
       <h2>Hva elbilen koster</h2>
       <div class="big" id="elbil-sum">–</div><div class="sub" id="elbil-sub"></div>
       <p id="elbil-kap" style="margin:8px 0"></p>
+      <details><summary>Per måned</summary><div id="elbil-mnd"></div></details>
       <div id="elbil-okter"></div>
       <p class="muted" style="margin:8px 0 0;font-size:13px">Strøm (spot + påslag, etter Norgespris eller strømstønad) + nettleiens energiledd for timene bilen lader,
         pluss kapasitetsledd bilen eventuelt løfter måneden opp i. Fastbeløp er ikke med. Kilde: laderens målte effekt.</p>
@@ -530,14 +531,20 @@ function tegnStyring(st) {
   $("st-advarsler").innerHTML = (st.advarsler || []).map(a => `<div class="warn">${esc(a)}</div>`).join("");
   const p = st.plan;
   if (p) {
-    $("st-plan-tittel").textContent = `Plan til avreise ${klokke(p.avreise)}: ${p.antall} ladetimer` +
-      (p.brukt ? `, ${p.brukt} ladet` : "") + (p.mangler_spot ? ` (spotpris mangler for ${p.mangler_spot} timer ennå)` : "");
+    $("st-plan-tittel").textContent = (p.behov_kwh != null
+      ? `Plan til avreise ${klokke(p.avreise)}: ${nf(p.behov_kwh, 1)} kWh til` +
+        (p.dogn_kwh != null ? ` (vanlig behov ${nf(p.dogn_kwh, 0)} kWh/døgn)` : "") +
+        `, ${p.behov} ${p.behov === 1 ? "time" : "timer"} planlagt` + (p.ladet_kwh ? `, ${nf(p.ladet_kwh, 1)} kWh ladet` : "")
+      : `Plan til avreise ${klokke(p.avreise)}: ${p.antall} ladetimer` + (p.brukt ? `, ${p.brukt} ladet` : "")) +
+      (p.rekker_ikke && !st.batteri ? " – rekker ikke helt" : "") +
+      (p.mangler_spot ? ` (spotpris mangler for ${p.mangler_spot} timer ennå)` : "");
     const naaTs = Date.now() / 1000;
     $("st-timer").innerHTML = p.timer.map(x => {
       const kl = new Date(x.start * 1000).getHours();
       const cls = [x.valgt ? "valgt" : "", x.lavtariff ? "lav" : "", x.forbi ? "forbi" : "", x.ladet_kwh >= 0.1 ? "ladet" : "",
                    x.start <= naaTs && naaTs < x.start + 3600 ? "naa" : ""].join(" ");
       const tittel = `kl. ${String(kl).padStart(2, "0")}: nettleie ${nf(x.energiledd * 100, 1)} øre, spot ${x.spot == null ? "ukjent" : nf(x.spot * 100, 0) + " øre"}` +
+        (x.plass_kwh != null ? `, plass til ca. ${nf(x.plass_kwh, 1)} kWh` : "") +
         (x.ladet_kwh ? `, ladet ${nf(x.ladet_kwh, 1)} kWh` : "") + (x.valgt ? " (planlagt)" : "");
       return `<div class="${cls}" title="${tittel}"><div class="blokk"></div>${String(kl).padStart(2, "0")}</div>`;
     }).join("");
@@ -553,7 +560,7 @@ function tegnStyring(st) {
     $("st-maal").value = b ? b.maal : (st.maal_prosent || 100);
   }
   $("st-batteri").innerHTML = b ? `Anslått batteri nå: <b>${nf(b.prosent_naa, 0)} %</b> (lagt inn ${nf(b.prosent, 0)} %, ladet ${nf(b.levert_kwh, 1)} kWh siden). ` +
-    (b.timer ? `Trenger ca. ${nf(b.trenger_kwh, 0)} kWh til ${nf(b.maal, 0)} %, rundt ${b.timer} ${b.timer === 1 ? "time" : "timer"} med ${nf(b.kwh_per_time, 1)} kWh i timen.`
+    (b.trenger_kwh > 0.1 ? `Trenger ca. ${nf(b.trenger_kwh, 0)} kWh til ${nf(b.maal, 0)} %` + (p ? `, fordelt på ${p.behov} ${p.behov === 1 ? "time" : "timer"}.` : ".")
              : `Målet på ${nf(b.maal, 0)} % er anslått nådd.`) +
     (p && p.rekker_ikke ? ` <span class="err">Rekker ikke helt før avreise: det er bare ${p.timer.filter(x => !x.forbi).length} timer igjen.</span>` : "")
     : `<span class="muted">Legg inn batteriprosenten fra bilen, så regnes antall ladetimer ut.</span>`;
@@ -713,8 +720,16 @@ function tegnElbil(e) {
   if (!e || !e.totalt) { $("elbil-sum").textContent = "–"; $("elbil-sub").textContent = "Ingen lading registrert ennå."; return; }
   const t = e.totalt, fraDato = new Date(e.fra * 1000).toLocaleDateString("nb-NO", { day: "numeric", month: "long" });
   $("elbil-sum").innerHTML = `${nf(t.sum + e.kapasitet_ekstra, 0)} <small>kr siden ${fraDato}</small>`;
-  $("elbil-sub").textContent = `${nf(t.kwh, 1)} kWh · ${nf(t.ore_per_kwh, 0)} øre/kWh i snitt · ${nf(t.andel_natt * 100, 0)} % på natt/helg-tariff`;
   const m = e.maaneder[e.maaneder.length - 1];
+  const sn = e.snitt_maaned;
+  $("elbil-sub").innerHTML = `Denne måneden <b>${kr(m.sum)}</b>` + (sn ? ` · i snitt <b>${kr(sn.sum)}</b> per måned` +
+    (sn.dager < 60 ? ` <span class="muted">(regnet ut fra ${sn.dager} dager, blir sikrere med tiden)</span>` : "") : "") +
+    `<br>${nf(t.kwh, 1)} kWh totalt · ${nf(t.ore_per_kwh, 0)} øre/kWh i snitt · ${nf(t.andel_natt * 100, 0)} % på natt/helg-tariff`;
+  $("elbil-mnd").innerHTML = tabell([
+    { t: "Måned", v: x => mndNavn(x.maaned, true) + (x.delvis ? ` <span class="muted">(fra ${fraDato})</span>` : "") },
+    { t: "kWh", n: 1, v: x => nf(x.kwh, 0) }, { t: "Energi", n: 1, v: x => kr(x.energi_kr) },
+    { t: "Kapasitet", n: 1, v: x => x.ekstra_kr ? kr(x.ekstra_kr) : "–" }, { t: "Sum", n: 1, v: x => `<b>${kr(x.sum)}</b>` }],
+    [...e.maaneder].reverse());
   $("elbil-kap").innerHTML = m.ekstra_kr > 0
     ? `Kapasitetsledd: ladingen løfter ${mndNavn(m.maaned, true)} fra trinn ${m.trinn_uten} til ${m.trinn_med}, <b>${kr(m.ekstra_kr)}</b> ekstra.`
     : `Kapasitetsledd: ladingen har ikke løftet ${mndNavn(m.maaned, true)} opp et trinn (trinn ${m.trinn_med}).`;
