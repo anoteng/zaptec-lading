@@ -374,7 +374,7 @@ hvis et rele går av eller en Shelly ikke har svart på 10 minutter, siden appar
 1. Koble Shellyen til wifi (Shelly-appen, eller Google Home/Apple Home via Matter) og gi den fast IP i ruteren.
 2. I Shellyen: sett at releet skal være **på** etter strømbrudd (`initial_state: on`), så berederen alltid varmer
    hvis Shellyen starter på nytt, og slå på innlogging med passord.
-   Merk: Er Shellyen lagt til i Google Home via Matter, ser den ut til å starte i forrige tilstand uansett.
+   Endringen tar først effekt etter en omstart av Shellyen.
 3. Sett `LADING_BEREDER_ADRESSE` / `LADING_BASSENG_ADRESSE` og `SHELLY_PASSORD` (brukeren er `admin`, samme passord
    på alle) i `.env`, og start tjenesten på nytt.
 
