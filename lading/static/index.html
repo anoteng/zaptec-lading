@@ -329,7 +329,8 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
   <section class="grid">
     <div class="card"><h2>Månedens døgnmakser</h2><div id="maaned"></div></div>
     <div class="card"><h2>Lader</h2><div id="lader-detaljer"></div></div>
-    <div class="card" id="be-kort" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div></div>
+    <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div></div>
+    <div class="card" id="kort-basseng" hidden><h2>Basseng</h2><div id="basseng"></div></div>
     <div class="card"><h2>Fasestrøm</h2><div id="faser"></div></div>
     <div class="card"><h2>Datakilder</h2><div id="kilder"></div></div>
   </section>
@@ -524,10 +525,11 @@ function tegn(d) {
   tegnStyring(d.styring);
   tegnVarmepumpe(d.varmepumpe);
   tegnFukt(d.tuya);
-  tegnBereder(d.bereder);
+  tegnShelly("bereder", d.bereder);
+  tegnShelly("basseng", d.basseng);
 
   // Kilder
-  const NAVN = { tibber: "Tibber Pulse", zaptec: "Zaptec", priser: "Spotpriser", elvia: "Elvia", varmepumpe: "Varmepumpe", tuya: "Luftfukting (lokalt)", bereder: "Bereder (Shelly)", vaer: "Værvarsel" };
+  const NAVN = { tibber: "Tibber Pulse", zaptec: "Zaptec", priser: "Spotpriser", elvia: "Elvia", varmepumpe: "Varmepumpe", tuya: "Luftfukting (lokalt)", bereder: "Bereder (Shelly)", basseng: "Basseng (Shelly)", vaer: "Værvarsel" };
   $("kilder").innerHTML = tabell([
     { t: "Kilde", v: ([k, v]) => `<span style="display:inline-flex;align-items:center;gap:6px"><i class="dot" style="background:${v.feil ? "var(--crit)" : v.sist_ok ? "var(--good)" : "var(--muted)"}"></i>${NAVN[k]}</span>` },
     { t: "Sist OK", v: ([k, v]) => siden(v.sist_ok) + (v.info ? `<br><span class="muted">${esc(v.info)}</span>` : "") + (v.feil ? `<br><span class="err">${esc(v.feil)}</span>` : "") }],
@@ -1112,20 +1114,20 @@ function fuBlokk(e) {
       <span class="sub fu-styr-status"></span>
     </div>`}</div>`;
 }
-function tegnBereder(b) {
-  $("be-kort").hidden = !b;
+function tegnShelly(navn, b) {
+  $("kort-" + navn).hidden = !b;
   if (!b) return;
   const h = b.historikk || [], idag = new Date(); idag.setHours(0, 0, 0, 0);
-  const sum = (fra) => h.filter(r => r[0] * 1000 >= fra).reduce((a, r) => a + r[1], 0);
-  const gaarsdag = idag.getTime() - 864e5;
-  const igaar = h.filter(r => r[0] * 1000 >= gaarsdag && r[0] * 1000 < idag.getTime()).reduce((a, r) => a + r[1], 0);
-  const gammel = Date.now() / 1000 - b.ts > 120;
-  $("bereder").innerHTML =
-    `<div class="big" style="font-size:22px">${b.varmer ? `Varmer, ${nf(b.effekt_w / 1000, 1)} kW` : b.rele ? "Varmer ikke" : "Releet er av"}</div>` +
+  const kwh = (fra, til) => h.filter(r => r[0] * 1000 >= fra && r[0] * 1000 < til).reduce((a, r) => a + r[1], 0);
+  const t0 = idag.getTime(), gammel = Date.now() / 1000 - b.ts > 120, ber = navn === "bereder";
+  const status = !b.rele ? `<span class="err">Releet er AV – står uten strøm</span>`
+    : b.aktiv ? `${ber ? "Varmer" : "Går"}, ${b.effekt_w >= 1000 ? nf(b.effekt_w / 1000, 1) + " kW" : b.effekt_w + " W"}`
+    : ber ? "Varmer ikke" : "Står stille";
+  $(navn).innerHTML = `<div class="big" style="font-size:22px">${status}</div>` +
     `<div class="sub">${gammel ? `<span class="err">ingen avlesing siden ${esc(siden(b.ts))}</span><br>` : ""}` +
-    `I dag ${nf(sum(idag.getTime()), 1)} kWh · i går ${nf(igaar, 1)} kWh<br>` +
-    `Sist varmet ${esc(siden(b.sist_varmet))} · sist full ${esc(siden(b.sist_full))}</div>` +
-    (b.rele && !b.varmer ? `<p class="muted" style="margin:6px 0 0">Releet er på; termostaten i berederen bestemmer når den varmer.</p>` : "");
+    `I dag ${nf(kwh(t0, Infinity), 1)} kWh · i går ${nf(kwh(t0 - 864e5, t0), 1)} kWh<br>` +
+    `Sist ${ber ? "varmet" : "i gang"} ${esc(siden(b.sist_aktiv))}` + (ber ? ` · sist full ${esc(siden(b.sist_full))}` : "") + `</div>` +
+    (ber && b.rele && !b.aktiv ? `<p class="muted" style="margin:6px 0 0">Releet er på; termostaten i berederen bestemmer når den varmer.</p>` : "");
 }
 function tegnFukt(t) {
   const enh = (t && t.enheter) || [];

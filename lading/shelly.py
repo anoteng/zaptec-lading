@@ -1,0 +1,184 @@
+"""Shelly-releer med effektmåling (Gen2 eller nyere), lest lokalt: varmtvannsbereder og basseng/utekontakt.
+
+Bare avlesing: effekt, energi per time og når apparatet sist trakk strøm. For berederen også når den sist var full
+(releet på, men termostaten har slått av varmeelementet). Tjenesten slår aldri releene av eller på, men varsler
+hvis et rele går av eller en Shelly slutter å svare, siden apparatet da står uten strøm.
+"""
+import asyncio
+import contextlib
+import logging
+import time
+from dataclasses import dataclass
+
+import aiohttp
+
+from . import varsel
+from .db import DB
+from .tid import time_av
+from .tilstand import Tilstand
+
+log = logging.getLogger("lading.shelly")
+
+SJEKK_SEK = 10
+FULL_W = 20             # berederen: under dette, med releet på, har termostaten slått av
+FULL_ETTER_SEK = 300    # … så lenge, etter en oppvarming, før tanken regnes som full
+BORTE_VARSEL_SEK = 600  # varsle når en Shelly ikke har svart på så lenge
+HISTORIKK_TIMER = 48
+
+
+@dataclass(frozen=True)
+class Type:
+    navn: str        # seksjon i config.toml og nøkkel i /api/status
+    tittel: str
+    aktiv_w: float   # over dette er apparatet i gang (berederen varmer, bassenget går)
+    full: bool       # følg med på når tanken er full (bare bereder)
+
+
+TYPER = (Type("bereder", "Berederen", 200, True), Type("basseng", "Bassenget", 20, False))
+
+
+class Rele:
+    def __init__(self, cfg: dict, db: DB, tilstand: Tilstand, t: Type):
+        self.t = t
+        self.adresse = cfg[t.navn]["adresse"].strip().rstrip("/")
+        if self.adresse and "://" not in self.adresse:
+            self.adresse = "http://" + self.adresse
+        self.db, self.tilstand = db, tilstand
+        self.kilde = tilstand.kilder[t.navn]
+        self.nokkel = "shelly_" + t.navn
+        self.lagret = db.hent(self.nokkel, {})  # sist_aktiv, sist_full, rele, borte_varslet
+        self.forrige: tuple[float, float] | None = None  # (ts, aenergy.total i Wh)
+        self.stille_fra: float | None = None
+        self.sist_svar = time.time()  # regn fra oppstart, så en omstart ikke gir varsel med en gang
+
+    async def les(self, http: aiohttp.ClientSession) -> dict:
+        async with http.get(f"{self.adresse}/rpc/Switch.GetStatus", params={"id": "0"}) as r:
+            if r.status == 401:
+                raise RuntimeError("Shellyen krever passord (SHELLY_PASSORD i .env mangler eller er feil)")
+            r.raise_for_status()
+            return await r.json(content_type=None)
+
+    def _logg(self, ts: float, s: dict) -> bool:
+        rele, w = bool(s.get("output")), float(s.get("apower") or 0.0)
+        aktiv = w >= self.t.aktiv_w
+        wh = (s.get("aenergy") or {}).get("total")
+        kwh = sek = 0.0
+        if self.forrige:
+            sek = ts - self.forrige[0]
+            if sek > 600:  # tjenesten eller Shellyen har vært borte: hullet tas ikke med
+                sek = 0.0
+            elif wh is not None:
+                dwh = wh - self.forrige[1]
+                kwh = (dwh if dwh >= 0 else w * sek / 3600) / 1000  # telleren nullstilles ved omstart
+        self.forrige = (ts, wh) if wh is not None else None
+        self.db.x("INSERT INTO time_shelly VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(time, enhet) DO UPDATE SET "
+                  "kwh = kwh + excluded.kwh, aktiv_sek = aktiv_sek + excluded.aktiv_sek, "
+                  "rele_sek = rele_sek + excluded.rele_sek, maks_w = max(maks_w, excluded.maks_w)",
+                  time_av(ts), self.t.navn, kwh, sek if aktiv else 0.0, sek if rele else 0.0, w)
+
+        gammelt_rele = self.lagret.get("rele")
+        self.lagret["rele"] = rele
+        endret = gammelt_rele != rele
+        if aktiv:
+            self.lagret["sist_aktiv"] = ts
+            self.stille_fra = None
+            endret = True
+        elif self.t.full and rele and w < FULL_W:
+            self.stille_fra = self.stille_fra or ts
+            if ts - self.stille_fra >= FULL_ETTER_SEK and self.lagret.get("sist_full", 0) < self.lagret.get("sist_aktiv", 0):
+                self.lagret["sist_full"] = ts
+                endret = True
+        else:
+            self.stille_fra = None
+        if endret:
+            self.db.lagre(self.nokkel, self.lagret)
+        return gammelt_rele is True and not rele
+
+    def publiser(self, ts: float, s: dict):
+        w = float(s.get("apower") or 0.0)
+        setattr(self.tilstand, self.t.navn, {
+            "ts": ts, "rele": bool(s.get("output")), "effekt_w": round(w), "aktiv": w >= self.t.aktiv_w,
+            "spenning": s.get("voltage"), "kilde": s.get("source"),
+            "sist_aktiv": self.lagret.get("sist_aktiv"), "sist_full": self.lagret.get("sist_full") if self.t.full else None,
+            "feil": s.get("errors") or [],
+        })
+
+    async def oppdater(self, http: aiohttp.ClientSession):
+        ts = time.time()
+        try:
+            s = await self.les(http)
+        except Exception:
+            self.forrige = None
+            if ts - self.sist_svar >= BORTE_VARSEL_SEK and not self.lagret.get("borte_varslet"):
+                self.lagret["borte_varslet"] = ts
+                self.db.lagre(self.nokkel, self.lagret)
+                await varsel.send(f"{self.t.tittel}: Shellyen svarer ikke",
+                                  f"Ingen svar på {round((ts - self.sist_svar) / 60)} min. Strømbrudd på kursen, eller "
+                                  "wifi-trøbbel? Sjekk at apparatet går.", "high", "warning")
+            raise
+        self.sist_svar = ts
+        if self.lagret.pop("borte_varslet", None):
+            self.db.lagre(self.nokkel, self.lagret)
+            await varsel.send(f"{self.t.tittel}: Shellyen svarer igjen",
+                              "Releet er " + ("på." if s.get("output") else "AV – apparatet står uten strøm."),
+                              "default", "white_check_mark")
+        slatt_av = self._logg(ts, s)
+        self.publiser(ts, s)
+        if slatt_av:
+            hvem = {"matter": "fra Google Home/Matter", "init": "etter en omstart av Shellyen", "button": "med knappen",
+                    "WS_in": "fra Shelly-appen eller nettsiden", "HTTP_in": "fra nettsiden"}.get(s.get("source"), "")
+            log.warning("%s: releet ble slått av (%s)", self.t.navn, s.get("source"))
+            await varsel.send(f"{self.t.tittel} er uten strøm",
+                              f"Shelly-releet ble slått av {hvem}".rstrip() + ". Tjenesten slår det ikke på igjen; "
+                              "slå det på i Google Home eller Shelly-appen hvis det ikke var meningen.", "high", "warning")
+        b = getattr(self.tilstand, self.t.navn)
+        self.kilde.ok(f"i gang, {b['effekt_w']} W" if b["aktiv"] else "releet er på, står stille" if b["rele"] else "releet er AV")
+
+
+def historikk(db: DB, enhet: str, til: int) -> list[list]:
+    """Siste 48 timer: [[time, kWh, minutter i gang], …]."""
+    return [[r["time"], round(r["kwh"], 3), round(r["aktiv_sek"] / 60)]
+            for r in db.alle("SELECT * FROM time_shelly WHERE enhet = ? AND time >= ? ORDER BY time",
+                             enhet, til - HISTORIKK_TIMER * 3600)]
+
+
+def _flytt_gammel_tabell(db: DB):
+    if db.en("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'time_bereder'"):
+        db.x("INSERT OR IGNORE INTO time_shelly SELECT time, 'bereder', kwh, varme_sek, rele_sek, maks_w FROM time_bereder")
+        db.x("DROP TABLE time_bereder")
+    gml = db.hent("bereder")
+    if gml is not None:
+        db.lagre("shelly_bereder", {**db.hent("shelly_bereder", {}), "sist_aktiv": gml.get("sist_varmet"),
+                                    "sist_full": gml.get("sist_full")})
+        db.lagre("bereder", None)
+
+
+async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http=None):
+    _flytt_gammel_tabell(db)
+    releer = [Rele(cfg, db, tilstand, t) for t in TYPER]
+    for r in releer:
+        if not r.adresse:
+            r.kilde.info = f"ikke satt opp (LADING_{r.t.navn.upper()}_ADRESSE i .env)"
+    releer = [r for r in releer if r.adresse]
+    if not releer:
+        await asyncio.Event().wait()  # oppgaven må ikke avslutte, da stopper hele tjenesten
+    passord = cfg["hemmelig"].get("SHELLY_PASSORD", "")
+    feil = {r.t.navn: 0 for r in releer}
+    async with contextlib.AsyncExitStack() as stakk:
+        # Egen økt per Shelly: digest-innloggingen husker utfordringen fra én vert.
+        okter = {r.t.navn: await stakk.enter_async_context(aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=8),
+            middlewares=(aiohttp.DigestAuthMiddleware("admin", passord),) if passord else ())) for r in releer}
+        while True:
+            for r in releer:
+                try:
+                    await r.oppdater(okter[r.t.navn])
+                    feil[r.t.navn] = 0
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    feil[r.t.navn] += 1
+                    r.kilde.feilet(e)
+                    if feil[r.t.navn] in (1, 30) or feil[r.t.navn] % 360 == 0:
+                        log.warning("%s: %s", r.t.navn, e)
+            await asyncio.sleep(SJEKK_SEK)

@@ -363,17 +363,20 @@ Status hentes hvert 30. sekund. Bytter et apparat IP-adresse, finner tjenesten d
 kringkastingene apparatene sender (UDP 6666/6667 på hjemmenettet). Luftfuktighet og temperatur lagres som
 timesnitt (`time_fukt`).
 
-## Varmtvannsbereder (Shelly)
+## Varmtvannsbereder og basseng (Shelly)
 
-Står berederen bak et Shelly-rele med effektmåling (f.eks. Shelly 1PM Gen4 eller Pro 1PM, Gen2 eller nyere),
-leser tjenesten effekt og energi lokalt hvert 10. sekund. Den lagrer energi og minutter med varme per time
-(`time_bereder`), og når berederen sist varmet og sist var full, det vil si at releet står på, men termostaten har
-slått av elementet. Foreløpig slår tjenesten **aldri** releet av eller på.
+Står berederen eller bassenget/spaen bak et Shelly-rele med effektmåling (f.eks. Shelly 1PM Gen4 eller Pro 1PM,
+Gen2 eller nyere), leser tjenesten effekt og energi lokalt hvert 10. sekund. Den lagrer energi og minutter i gang
+per time (`time_shelly`), og når apparatet sist gikk. For berederen også når den sist var full, det vil si at releet
+står på, men termostaten har slått av elementet. Tjenesten slår **aldri** releene av eller på, men sender varsel
+hvis et rele går av eller en Shelly ikke har svart på 10 minutter, siden apparatet da står uten strøm.
 
 1. Koble Shellyen til wifi (Shelly-appen, eller Google Home/Apple Home via Matter) og gi den fast IP i ruteren.
 2. I Shellyen: sett at releet skal være **på** etter strømbrudd (`initial_state: on`), så berederen alltid varmer
    hvis Shellyen starter på nytt, og slå på innlogging med passord.
-3. Sett `LADING_BEREDER_ADRESSE` og `SHELLY_PASSORD` (brukeren er `admin`) i `.env`, og start tjenesten på nytt.
+   Merk: Er Shellyen lagt til i Google Home via Matter, ser den ut til å starte i forrige tilstand uansett.
+3. Sett `LADING_BEREDER_ADRESSE` / `LADING_BASSENG_ADRESSE` og `SHELLY_PASSORD` (brukeren er `admin`, samme passord
+   på alle) i `.env`, og start tjenesten på nytt.
 
 ## API
 
@@ -469,7 +472,7 @@ lading/
   effektvarsel.py  varsel når timen ligger an til å øke kapasitetstrinnet
   varmepumpe.py MELCloud Home: status, styring og strømforbruk per time
   tuya.py       luftfukter og avfukter lokalt (Tuya/Smart Life)
-  bereder.py    varmtvannsbereder bak et Shelly-rele (bare avlesing)
+  shelly.py     bereder og basseng bak Shelly-releer (bare avlesing og varsel)
   klima.py      utetemperatur, vedfyring, graddager, temperaturmodell og værvarsel
   varsel.py     push-varsler via ntfy (python -m lading.varsel sender et testvarsel)
   avtale.py     strømavtale og støtteordning

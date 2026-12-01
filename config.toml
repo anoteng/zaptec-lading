@@ -138,10 +138,14 @@ lenke = ""                 # åpnes når man trykker på varselet, f.eks. https:
 [vaer]
 posisjon = ""
 
-# Varmtvannsbereder bak et Shelly-rele med effektmåling (Gen2 eller nyere), lest lokalt. Foreløpig bare avlesing.
-# Passord (hvis innlogging er slått på i Shellyen) i .env: SHELLY_PASSORD. Gi Shellyen fast IP i ruteren.
+# Shelly-releer med effektmåling (Gen2 eller nyere), lest lokalt. Bare avlesing: tjenesten slår dem aldri av eller på,
+# men varsler hvis et rele går av eller en Shelly slutter å svare. Gi Shellyene fast IP i ruteren.
+# Passord (samme for alle, brukeren admin) i .env: SHELLY_PASSORD.
 [bereder]
-adresse = ""               # f.eks. 192.168.1.50; tom = av
+adresse = ""               # varmtvannsbereder, f.eks. 192.168.1.50; tom = av
+
+[basseng]
+adresse = ""               # basseng/spa eller annen utekontakt som skal stå på; tom = av
 
 [web]
 host = "127.0.0.1"         # IKKE 0.0.0.0: websiden har ingen innlogging
