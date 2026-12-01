@@ -82,7 +82,8 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
         return web.json_response({"overstyring": o})
 
     async def api_regning(_):
-        data = {**regning.bygg(db, cfg, tilstand), "elbil": elbil.bygg(db, cfg, tilstand)}
+        data = {**regning.bygg(db, cfg, tilstand), "elbil": elbil.bygg(db, cfg, tilstand),
+                **{e: elbil.shelly(db, cfg, e) for e in ("bereder", "basseng")}}
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
     async def api_innstillinger(_):

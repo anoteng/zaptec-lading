@@ -28,11 +28,11 @@ def _okt(cfg: dict, timer: list[tuple[int, float]], spot: dict[int, float]) -> d
             "andel_natt": round(s.kwh_natt / s.kwh, 3) if s.kwh else None}
 
 
-def _kapasitet(db: DB, cfg: dict, start: dt.date, fra_lader: int) -> dict:
-    """Kapasitetstrinnet i måneden med og uten laderens forbruk (bare timer etter at laderdata finnes)."""
+def _kapasitet(db: DB, cfg: dict, start: dt.date, fra_lader: int, felt: str = "lader") -> dict:
+    """Kapasitetstrinnet i måneden med og uten forbruket i `felt` (lader, bereder, basseng) fra timeserien."""
     fra, til = maanedstart(start), maanedstart(regning.neste_maaned(start))
     serie = status.timeserie(db, fra, til)
-    uten = {t: {**v, "hus": max(0.0, v["hus"] - (v.get("lader") or 0.0))} if v.get("hus") is not None else v
+    uten = {t: {**v, "hus": max(0.0, v["hus"] - (v.get(felt) or 0.0))} if v.get("hus") is not None else v
             for t, v in serie.items()}
     trinn = tariff.for_dato(cfg, start)["trinn"]
     med_tr = status.trinn_for(status.topp3_snitt([v["kwh"] for v in status.dognmaks(serie).values()]), trinn)
@@ -62,17 +62,22 @@ def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
     if ut_okter and lader.get("modus") == 3:
         ut_okter[-1]["pagar"] = True
 
+    return {**_kostnad(db, cfg, rader, spot, forste, "lader"), "okter": list(reversed(ut_okter))}
+
+
+def _kostnad(db: DB, cfg: dict, rader: list[tuple[int, float]], spot: dict[int, float], forste: int, felt: str) -> dict:
+    """Totalt, per måned og snitt per måned for en last med kWh per time i `rader`, fra `forste`."""
     totalt = _okt(cfg, rader, spot) if rader else None
     maaneder = []
     d = lokal(forste).date().replace(day=1)
     while d <= naa().date():
         m_rader = [(t, k) for t, k in rader if lokal(t).date().replace(day=1) == d]
         m = _okt(cfg, m_rader, spot) if m_rader else {"kwh": 0.0, "sum": 0.0, "ore_per_kwh": None}
-        kap = _kapasitet(db, cfg, d, forste)
+        kap = _kapasitet(db, cfg, d, forste, felt)
         maaneder.append({**kap, "kwh": m["kwh"], "energi_kr": m["sum"], "sum": round(m["sum"] + kap["ekstra_kr"], 2),
                          "ore_per_kwh": m["ore_per_kwh"]})
         d = regning.neste_maaned(d)
-    # Snitt per måned: energien skaleres fra antall dager med laderdata; kapasitetsleddet er et månedsbeløp, så
+    # Snitt per måned: energien skaleres fra antall dager med data; kapasitetsleddet er et månedsbeløp, så
     # det tas som snittet over månedene (inneværende måned teller med det den ligger an til så langt).
     dager = max(1.0, (time.time() - forste) / 86400)
     energi = sum(m["energi_kr"] for m in maaneder) / dager * DAGER_PER_MND
@@ -80,4 +85,15 @@ def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
     snitt = {"sum": round(energi + kap, 2), "energi_kr": round(energi, 2), "kapasitet_kr": round(kap, 2),
              "kwh": round(sum(m["kwh"] for m in maaneder) / dager * DAGER_PER_MND, 1), "dager": round(dager)}
     return {"fra": forste, "totalt": totalt, "kapasitet_ekstra": sum(m["ekstra_kr"] for m in maaneder),
-            "snitt_maaned": snitt, "okter": list(reversed(ut_okter)), "maaneder": maaneder}
+            "snitt_maaned": snitt, "maaneder": maaneder}
+
+
+def shelly(db: DB, cfg: dict, enhet: str) -> dict | None:
+    """Kostnaden for en last bak en Shelly (bereder, basseng), regnet som for elbilen."""
+    forste = db.en("SELECT MIN(time) t FROM time_shelly WHERE enhet = ?", enhet)["t"]
+    if forste is None:
+        return None
+    rader = [(r["time"], r["kwh"]) for r in db.alle("SELECT time, kwh FROM time_shelly WHERE enhet = ? AND kwh > 0 "
+                                                    "ORDER BY time", enhet)]
+    spot = regning.spot_per_time(db, forste, int(time.time()) + 2 * 86400)
+    return _kostnad(db, cfg, rader, spot, forste, enhet)

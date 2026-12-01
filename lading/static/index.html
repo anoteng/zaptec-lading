@@ -18,7 +18,7 @@
   color-scheme: light;
   --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
   --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10); --band: rgba(42,120,214,0.07);
-  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4;
   --good: #0ca30c; --good-text: #006300; --warn: #fab219; --serious: #ec835a; --crit: #d03b3b;
 }
 @media (prefers-color-scheme: dark) {
@@ -26,14 +26,14 @@
     color-scheme: dark;
     --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
     --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10); --band: rgba(57,135,229,0.10);
-    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --good-text: #0ca30c;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c28500; --s5: #d0679a; --good-text: #0ca30c;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
   --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10); --band: rgba(57,135,229,0.10);
-  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --good-text: #0ca30c;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c28500; --s5: #d0679a; --good-text: #0ca30c;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
@@ -211,6 +211,8 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
       <h2>Forbruk siste 48 timer</h2>
       <div class="legend"><span><i class="sw" style="background:var(--s1)"></i>Huset ellers</span>
         <span id="leg-vp" hidden><i class="sw" style="background:var(--s3)"></i>Varmepumpe</span>
+        <span id="leg-bereder" hidden><i class="sw" style="background:var(--s4)"></i>Bereder</span>
+        <span id="leg-basseng" hidden><i class="sw" style="background:var(--s5)"></i>Basseng</span>
         <span><i class="sw" style="background:var(--s2)"></i>Elbil</span>
         <span><i class="sw" style="background:var(--band);outline:1px solid var(--ring)"></i>Natt/helg-tariff</span>
         <span><i class="sw" style="height:2px;background:var(--ink-2)"></i>Grense for trinnet</span></div>
@@ -329,8 +331,8 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
   <section class="grid">
     <div class="card"><h2>Månedens døgnmakser</h2><div id="maaned"></div></div>
     <div class="card"><h2>Lader</h2><div id="lader-detaljer"></div></div>
-    <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div></div>
-    <div class="card" id="kort-basseng" hidden><h2>Basseng</h2><div id="basseng"></div></div>
+    <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div><div id="bereder-kost"></div></div>
+    <div class="card" id="kort-basseng" hidden><h2>Basseng</h2><div id="basseng"></div><div id="basseng-kost"></div></div>
     <div class="card"><h2>Fasestrøm</h2><div id="faser"></div></div>
     <div class="card"><h2>Datakilder</h2><div id="kilder"></div></div>
   </section>
@@ -457,23 +459,29 @@ function tegn(d) {
 
   // 48 timer
   const timer = d.timer.map((r, i) => ({ ...r, etikett: i % 3 === 0 ? r.time : "", markert: i === d.timer.length - 1,
-    grunn: r.hus == null ? null : Math.max(0, r.hus - (r.lader || 0) - (r.vp || 0)) }));
+    grunn: r.hus == null ? null : Math.max(0, r.hus - (r.lader || 0) - (r.vp || 0) - (r.bereder || 0) - (r.basseng || 0)) }));
   const harVp = !!d.varmepumpe || d.timer.some(r => r.vp != null);
-  $("leg-vp").hidden = !harVp;
+  const harBer = !!d.bereder || d.timer.some(r => r.bereder != null), harBas = !!d.basseng || d.timer.some(r => r.basseng != null);
+  $("leg-vp").hidden = !harVp; $("leg-bereder").hidden = !harBer; $("leg-basseng").hidden = !harBas;
   soyler($("chart-timer"), timer, {
     serier: [{ v: r => r.grunn, farge: "var(--s1)", opacity: r => r.kilde === "prognose" ? 0.55 : 1 },
              { v: r => r.vp, farge: "var(--s3)" },
+             { v: r => r.bereder, farge: "var(--s4)" },
+             { v: r => r.basseng, farge: "var(--s5)" },
              { v: r => r.lader, farge: "var(--s2)" }],
     band: r => r.lavtariff, ref: tak ? tak.sikkert : null, enhet: "kWh", ymaksMin: 1,
     tipHtml: r => `<b>${new Date(r.start * 1000).toLocaleString("nb-NO", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</b><br>` +
       `Totalt ${nf(r.hus, 2)} kWh${r.kilde ? ` <span class="muted">(${KILDE[r.kilde] || r.kilde})</span>` : ""}<br>` +
       `Elbil ${nf(r.lader || 0, 2)} kWh` + (harVp ? ` · varmepumpe ${nf(r.vp || 0, 1)} kWh` : "") +
+      (harBer ? ` · bereder ${nf(r.bereder || 0, 2)} kWh` : "") + (harBas ? ` · basseng ${nf(r.basseng || 0, 2)} kWh` : "") +
       ` · huset ellers ${nf(r.grunn, 2)} kWh<br>${r.lavtariff ? "Natt/helg-tariff" : "Dagtariff"}` +
       (r.ute != null ? ` · ute ${nf(r.ute, 1)} °C` : "") });
   $("tab-timer").innerHTML = tabell([
     { t: "Time", v: r => new Date(r.start * 1000).toLocaleString("nb-NO", { weekday: "short", hour: "2-digit" }) },
     { t: "Totalt kWh", n: 1, v: r => nf(r.hus, 2) }, { t: "Elbil kWh", n: 1, v: r => nf(r.lader, 2) },
     ...(harVp ? [{ t: "Varmepumpe kWh", n: 1, v: r => nf(r.vp, 1) }] : []),
+    ...(harBer ? [{ t: "Bereder kWh", n: 1, v: r => nf(r.bereder, 2) }] : []),
+    ...(harBas ? [{ t: "Basseng kWh", n: 1, v: r => nf(r.basseng, 2) }] : []),
     { t: "Kilde", v: r => KILDE[r.kilde] || "" }], [...d.timer].reverse());
 
   // Priser
@@ -1279,11 +1287,30 @@ $("fu-fjern").addEventListener("click", () => {
 sjekkFuInnlogging();
 
 let sistRegning = null;
+function tegnShellyKost(navn, e) {
+  const boks = $(navn + "-kost");
+  if (!e || !e.totalt) { boks.innerHTML = ""; return; }
+  const fraDato = new Date(e.fra * 1000).toLocaleDateString("nb-NO", { day: "numeric", month: "long" });
+  const m = e.maaneder[e.maaneder.length - 1], sn = e.snitt_maaned;
+  boks.innerHTML = `<div class="label" style="margin:12px 0 4px">Kostnad</div>` +
+    `<div class="sub">Totalt <b>${kr(e.totalt.sum + e.kapasitet_ekstra)}</b> siden ${fraDato} · denne måneden <b>${kr(m.sum)}</b>` +
+    (sn.dager >= 2 ? `<br>I snitt <b>${kr(sn.sum)}</b> per måned (${nf(sn.kwh, 0)} kWh)` +
+      (sn.dager < 60 ? ` <span class="muted">– regnet ut fra ${sn.dager} dager</span>` : "")
+      : `<br><span class="muted">Snitt per måned vises når det finnes et par døgn med data.</span>`) +
+    `<br>${nf(e.totalt.kwh, 1)} kWh · ${nf(e.totalt.ore_per_kwh, 0)} øre/kWh i snitt` +
+    (m.ekstra_kr > 0 ? `<br>Løfter ${mndNavn(m.maaned, true)} fra trinn ${m.trinn_uten} til ${m.trinn_med}: <b>${kr(m.ekstra_kr)}</b> av summen.` : "") +
+    `</div><details><summary>Per måned</summary>` + tabell([
+      { t: "Måned", v: x => mndNavn(x.maaned, true) + (x.delvis ? ` <span class="muted">(fra ${fraDato})</span>` : "") },
+      { t: "kWh", n: 1, v: x => nf(x.kwh, 0) }, { t: "Energi", n: 1, v: x => kr(x.energi_kr) },
+      { t: "Kapasitet", n: 1, v: x => x.ekstra_kr ? kr(x.ekstra_kr) : "–" }, { t: "Sum", n: 1, v: x => `<b>${kr(x.sum)}</b>` }],
+      [...e.maaneder].reverse()) + `</details>`;
+}
 async function oppdaterRegning() {
   try {
     const r = await fetch("api/regning", { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     sistRegning = await r.json(); tegnRegning(sistRegning);
+    tegnShellyKost("bereder", sistRegning.bereder); tegnShellyKost("basseng", sistRegning.basseng);
   } catch (e) { $("regning-note").innerHTML = `<span class="err">Klarte ikke å hente regningen (${esc(e.message)})</span>`; }
 }
 

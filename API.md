@@ -69,6 +69,7 @@ De viktigste feltene:
 | `timer[]` | Siste 48 timer: `hus` (kWh totalt), `lader` (kWh elbil), `kilde` |
 | `effektvarsel` | Vurdering av denne timen, eller `null` uten ferske data. Se under |
 | `timer[].ute`, `timer[].vp` | Utetemperatur (°C, fra varmepumpa) og varmepumpens kWh per time |
+| `timer[].bereder`, `timer[].basseng` | kWh per time fra Shelly-releene (`null` uten data). Del av `hus` |
 | `kilder` | Per datakilde (`tibber`, `zaptec`, `priser`, `elvia`): `sist_ok`, `feil` og `info` |
 | `styring` | Se under |
 
@@ -145,6 +146,7 @@ Første kall etter omstart kan ta et par sekunder. Senere kall går raskt.
 | `elbil.kapasitet_ekstra` | Ekstra kapasitetsledd ladingen har kostet, i kr |
 | `elbil.okter[]` | Ladeøkter, nyeste først. `pagar: true` betyr at økta pågår |
 | `elbil.maaneder[]` | Per måned: `kwh`, `energi_kr`, `ekstra_kr` og `sum` |
+| `bereder`, `basseng` | Samme oppsett som `elbil` (`fra`, `totalt`, `kapasitet_ekstra`, `maaneder`, `snitt_maaned`), uten `okter`. `null` uten Shelly-data |
 | `elbil.snitt_maaned` | Snitt per måned: `sum` (kr) = `energi_kr` (skalert fra antall dager) + `kapasitet_kr` (snitt av månedene), `kwh`, og `dager` med data |
 | `forutsetninger` | Gjeldende strømavtale, støtteordning og mva |
 | `inneverende.temperatur` | Om prognosen er justert for værvarselet: `modell`, `ref_ute`, `varsel_ute`, `timer_justert`, `justering_kwh` |
@@ -194,7 +196,7 @@ Status står i `/api/status` under `varmepumpe` (`null` når ingen innlogging er
 | `ute` | Utetemperatur fra utedelen |
 | `energi.idag_kwh` | Strøm brukt i dag (100 Wh-oppløsning, noen minutter forsinket) |
 
-`timer[].vp` er varmepumpens kWh per time. Den er en del av `hus`, og huset ellers er `hus − lader − vp`.
+`timer[].vp` er varmepumpens kWh per time. Den er en del av `hus`, og huset ellers er `hus − lader − vp − bereder − basseng`.
 
 **Slå aldri pumpen av eller på (`paa`) uten at brukeren uttrykkelig ber om det.** Kompressoren tåler dårlig
 hyppige start og stopp; pumpen styres med `temperatur`, og eventuelt `modus` (kjøling om sommeren). Et
@@ -325,6 +327,7 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 | Må tanken tømmes eller fylles? | `tuya.enheter[].varsler` |
 | Er vi nær neste kapasitetstrinn? | `effektvarsel.niva`, `effektvarsel.prognose` mot `effektvarsel.grense` |
 | Hva blir strømregningen? | `/api/regning`: `inneverende.prognose.sum` |
+| Hva koster berederen / bassenget? | `/api/regning`: `bereder.totalt.sum + bereder.kapasitet_ekstra`, `bereder.snitt_maaned.sum` (tilsvarende `basseng`) |
 | Hva har elbilen kostet? | `/api/regning`: `elbil.totalt.sum + elbil.kapasitet_ekstra`; per måned `elbil.maaneder[].sum`, snitt `elbil.snitt_maaned.sum` |
 | Hvilket kapasitetstrinn sikter den på? | `styring.tak.maal_trinn` og `styring.tak.kilde` |
 

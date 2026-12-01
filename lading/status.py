@@ -38,6 +38,8 @@ def timeserie(db: DB, fra: int, til: int) -> dict[int, dict]:
         ut.setdefault(r["time"], {"hus": None, "kilde": None})["lader"] = r["kwh"]
     for r in db.alle("SELECT time, SUM(kwh) kwh FROM time_vp WHERE time >= ? AND time < ? GROUP BY time", fra, til):
         ut.setdefault(r["time"], {"hus": None, "kilde": None})["vp"] = r["kwh"]
+    for r in db.alle("SELECT time, enhet, kwh FROM time_shelly WHERE time >= ? AND time < ?", fra, til):
+        ut.setdefault(r["time"], {"hus": None, "kilde": None})[r["enhet"]] = r["kwh"]
     return ut
 
 
@@ -133,7 +135,8 @@ def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
     timer = []
     for t in range(t48, time_av(ts) + 3600, 3600):
         v = serie.get(t, {})
-        timer.append({"start": t, "time": lokal(t).strftime("%H"), "hus": v.get("hus"), "lader": v.get("lader"), "vp": v.get("vp"), "ute": ute.get(t),
+        timer.append({"start": t, "time": lokal(t).strftime("%H"), "hus": v.get("hus"), "lader": v.get("lader"), "vp": v.get("vp"),
+                      "bereder": v.get("bereder"), "basseng": v.get("basseng"), "ute": ute.get(t),
                       "kilde": v.get("kilde"),
                       "lavtariff": tariff.energiledd(cfg, lokal(t))[1]})
     return {
