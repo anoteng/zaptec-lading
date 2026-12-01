@@ -4,8 +4,10 @@ Bruker biblioteket aiomelcloudhome, det samme som Home Assistant bruker. API-et 
 Innloggingen legges inn på websiden (eller som MELCLOUD_USER/MELCLOUD_PASSWORD i .env) og testes før den lagres.
 
 - Status for luft-luft-enhetene hentes hvert minutt, og rett etter en kommando.
-- Strømforbruket kommer per time (UTC) i hele 100 Wh, med noen minutters forsinkelse, og bare for de siste
-  23 timene. Det hentes hvert 15. minutt og lagres i time_vp, så historikken bygges opp herfra.
+- Strømforbruket kommer per time (UTC) i hele 100 Wh. Enheten laster opp forsinket, ofte mange timer etterpå, så
+  timer kan øke i ettertid. API-et gir høyst 24 timer per kall (fra «from»), så det hentes ett UTC-døgn om gangen:
+  i dag og de tre foregående døgnene hvert 15. minutt, og historikken bakover (MELCloud har den fra enheten ble
+  registrert) en uke per minutt til det har vært en lang periode uten data. Alt lagres i time_vp.
 - Timer uten forbruk mangler i svaret fra MELCloud og regnes som 0.
 - Ukeprogrammet («cloud schedule») ligger i MELCloud og utføres derfra. Det leses fra /context og endres med
   POST/DELETE /monitor/cloudschedule/{enhet}. Punktene lagres alltid som aktive (MELCloud ignorerer «enabled»).
@@ -33,7 +35,9 @@ from .tilstand import Tilstand
 log = logging.getLogger("lading.varmepumpe")
 SJEKK_SEK = 60
 ENERGI_SEK = 900
-ENERGI_TIMER = 23
+ENERGI_DAGER = 3             # så mange hele UTC-døgn bakover hentes på nytt (forsinket opplasting)
+ENERGI_HIST_DAGER = 7        # døgn per runde når historikken hentes bakover
+ENERGI_HIST_STOPP = 45       # så mange døgn på rad uten data: historikken er slutt
 OPPFRISK_ETTER_SEK = 3
 KLIMA_SEK = 1800             # ute/inne/ønsket temperatur for de siste to døgnene
 KLIMA_BIT_DAGER = 7          # historikken hentes bakover en uke om gangen (lange perioder går i timeout)
@@ -317,6 +321,7 @@ class Varmepumpe:
             self.sist_energi = time.time()
         if self.enheter:
             await self._hent_klima(m)
+            await self._hent_energi_historikk(m)
         self._publiser()
         e = next(iter(self.enheter.values()), None)
         self.kilde.ok(f"{e['navn']}: {'på' if e['paa'] else 'av'}, rom {str(e['rom']).replace('.', ',')} °C" if e and e["rom"] is not None
@@ -352,23 +357,34 @@ class Varmepumpe:
         if ferdig:
             log.info("temperaturhistorikk fra MELCloud hentet")
 
-    async def _hent_energi(self, m: MELCloudHome):
-        til = datetime.now(UTC).replace(second=0, microsecond=0)
-        fra = til - timedelta(hours=ENERGI_TIMER)
-        for uid, e in self.enheter.items():
-            if not e["evner"].get("energimaaler"):
+    async def _energi_dogn(self, m: MELCloudHome, uid: str, dag: datetime) -> float:
+        """Hent forbruket per time for ett UTC-døgn og lagre det. Gir summen i kWh."""
+        fra = int(dag.timestamp())
+        async with self.laas:
+            verdier = await m.get_energy_telemetry(uid, dag, dag + timedelta(days=1), "Hour")
+        rader = []
+        for v in verdier:
+            try:
+                t = int(datetime.strptime(v.time[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp())
+                kwh = float(v.value) / 1000
+            except ValueError:
                 continue
-            async with self.laas:
-                verdier = await m.get_energy_telemetry(uid, fra, til, "Hour")
-            for v in verdier:
-                try:
-                    t = int(datetime.strptime(v.time[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp())
-                    kwh = float(v.value) / 1000
-                except ValueError:
-                    continue
-                if 0 <= kwh <= 50 and t % 3600 == 0:   # 100 Wh-oppløsning; avvis åpenbart feile tall
-                    self.db.x("INSERT INTO time_vp VALUES (?, ?, ?) ON CONFLICT(time, enhet) DO UPDATE SET kwh = excluded.kwh",
-                              t, uid, kwh)
+            if 0 <= kwh <= 50 and t % 3600 == 0 and fra <= t < fra + 86400:  # avvis åpenbart feile tall
+                rader.append((t, kwh))
+        if rader:  # svaret er hele døgnet så langt: timer som ikke er med, hadde ikke forbruk
+            self.db.x("DELETE FROM time_vp WHERE enhet = ? AND time >= ? AND time < ?", uid, fra, fra + 86400)
+            for t, kwh in rader:
+                self.db.x("INSERT OR REPLACE INTO time_vp VALUES (?, ?, ?)", t, uid, kwh)
+        return sum(k for _, k in rader)
+
+    def _maalere(self) -> list[str]:
+        return [uid for uid, e in self.enheter.items() if e["evner"].get("energimaaler")]
+
+    async def _hent_energi(self, m: MELCloudHome):
+        idag = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        for uid in self._maalere():
+            for d in range(ENERGI_DAGER + 1):
+                await self._energi_dogn(m, uid, idag - timedelta(days=d))
         uid = next(iter(self.enheter), None)
         if uid:  # utetemperaturen fra utedelen
             try:
@@ -376,6 +392,25 @@ class Varmepumpe:
                     self.ute = await m.get_outdoor_temperature(uid)
             except MelCloudHomeError as e:
                 log.info("utetemperatur: %s", e)
+
+    async def _hent_energi_historikk(self, m: MELCloudHome):
+        """Ett døgn om gangen bakover fra det som hentes løpende, til MELCloud ikke har mer."""
+        h = self.db.hent("energi_historikk") or {}
+        if h.get("ferdig") or not self._maalere():
+            return
+        dag = datetime.fromisoformat(h["til"]) if h.get("til") else \
+            datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=ENERGI_DAGER + 1)
+        tomme = h.get("tomme", 0)
+        for _ in range(ENERGI_HIST_DAGER):
+            kwh = sum([await self._energi_dogn(m, uid, dag) for uid in self._maalere()])
+            tomme = 0 if kwh else tomme + 1
+            dag -= timedelta(days=1)
+            if tomme >= ENERGI_HIST_STOPP:
+                break
+        ferdig = tomme >= ENERGI_HIST_STOPP
+        self.db.lagre("energi_historikk", {"til": dag.isoformat(), "tomme": tomme, "ferdig": ferdig})
+        if ferdig:
+            log.info("strømforbruk fra MELCloud hentet bakover til %s", (dag + timedelta(days=tomme + 1)).date())
 
     async def _finn(self, enhet_id: str | None) -> tuple[MELCloudHome, dict]:
         m = self._innlogget()

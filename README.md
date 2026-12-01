@@ -335,9 +335,10 @@ og starte tjenesten på nytt.
 denne tjenesten. Er internett eller MELCloud nede, blir programendringen ikke utført, og pumpen fortsetter med
 innstillingen den har. Hvert punkt setter temperatur og modus på valgte dager og klokkeslett.
 
-**Strømforbruket** kommer fra pumpens innebygde energimåler, i hele 100 Wh per time og med noen minutters
-forsinkelse. MELCloud Home gir bare timeverdier for det siste døgnet, så historikken bygges opp fra tjenesten
-først henter data. Pumper uten energimåler kan styres, men vises ikke i diagrammet.
+**Strømforbruket** kommer fra pumpens innebygde energimåler, i hele 100 Wh per time. Pumpa laster ofte opp
+mange timer for sent, så tjenesten henter de siste fire døgnene på nytt hvert 15. minutt. Historikken hentes
+bakover så langt MELCloud Home har den (fra pumpa ble registrert der). Pumper uten energimåler kan styres, men
+vises ikke i diagrammet.
 
 ## Luftfukter og luftavfukter (Smart Life / Tuya)
 
