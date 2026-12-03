@@ -16,7 +16,9 @@ API = "https://api.tibber.com/v1-beta/gql"
 SPORRING = """subscription { liveMeasurement(homeId: "%s") {
   timestamp power accumulatedConsumptionLastHour lastMeterConsumption
   currentL1 currentL3 voltagePhase1 voltagePhase2 voltagePhase3 } }"""
-STILLE_MAKS = 120  # sekunder uten data før vi kobler til på nytt
+STILLE_MAKS = 120  # sekunder uten målinger før vi kobler til på nytt
+# Tibber kan slutte å sende målinger på et abonnement (f.eks. etter et døgn) mens forbindelsen holdes i live med
+# ping-meldinger. Derfor teller vi tiden siden siste måling, ikke siden siste melding.
 
 
 class Timeteller:
@@ -80,8 +82,15 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSessio
                     raise RuntimeError(f"uventet svar: {svar}")
                 await ws.send_json({"id": "1", "type": "subscribe", "payload": {"query": SPORRING % hjem}})
                 log.info("koblet til Tibber liveMeasurement")
+                sist_maling = time.monotonic()
                 while True:
-                    msg = await ws.receive(timeout=STILLE_MAKS)
+                    igjen = STILLE_MAKS - (time.monotonic() - sist_maling)
+                    if igjen <= 0:
+                        raise RuntimeError(f"ingen målinger fra Pulse på {STILLE_MAKS} s, kobler til på nytt")
+                    try:
+                        msg = await ws.receive(timeout=igjen)
+                    except asyncio.TimeoutError:
+                        continue
                     if msg.type != aiohttp.WSMsgType.TEXT:
                         raise RuntimeError(f"websocket lukket: {msg.type.name}")
                     m = json.loads(msg.data)
@@ -93,6 +102,7 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSessio
                     if m["payload"].get("errors"):
                         raise RuntimeError(str(m["payload"]["errors"])[:200])
                     d = m["payload"]["data"]["liveMeasurement"]
+                    sist_maling = time.monotonic()
                     ts = _epoch(d["timestamp"])
                     db.lagre_maling(ts, d["power"], d["accumulatedConsumptionLastHour"], d["lastMeterConsumption"],
                                     d["currentL1"], d["currentL3"],
