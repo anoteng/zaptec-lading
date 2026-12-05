@@ -332,6 +332,7 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
   <section class="grid">
     <div class="card"><h2>Månedens døgnmakser</h2><div id="maaned"></div></div>
     <div class="card"><h2>Lader</h2><div id="lader-detaljer"></div></div>
+    <div class="card" id="kort-bil" hidden><h2>Bilen</h2><div id="bil"></div></div>
     <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div><div id="bereder-kost"></div></div>
     <div class="card" id="kort-basseng" hidden><h2>Basseng</h2><div id="basseng"></div><div id="basseng-kost"></div></div>
     <div class="card"><h2>Fasestrøm</h2><div id="faser"></div></div>
@@ -534,6 +535,7 @@ function tegn(d) {
   tegnStyring(d.styring);
   tegnVarmepumpe(d.varmepumpe);
   tegnFukt(d.tuya);
+  tegnBil(d.bil);
   tegnShelly("bereder", d.bereder);
   tegnShelly("basseng", d.basseng);
 
@@ -796,6 +798,13 @@ function tegnElbil(e) {
   $("elbil-sub").innerHTML = `Denne måneden <b>${kr(m.sum)}</b>` + (sn ? ` · i snitt <b>${kr(sn.sum)}</b> per måned` +
     (sn.dager < 60 ? ` <span class="muted">(regnet ut fra ${sn.dager} dager, blir sikrere med tiden)</span>` : "") : "") +
     `<br>${nf(a.kwh, 1)} kWh i år · ${nf(a.ore_per_kwh, 0)} øre/kWh i snitt` + (a.andel_natt != null ? ` · ${nf(a.andel_natt * 100, 0)} % på natt/helg-tariff` : "");
+  const fm = e.forbruk && e.forbruk.maaneder.length ? e.forbruk.maaneder[e.forbruk.maaneder.length - 1] : null;
+  if (fm) {
+    const ore = (e.maaneder.find(x => x.maaned === fm.maaned) || {}).ore_per_kwh;
+    $("elbil-sub").innerHTML += `<br>Kjørt ${nf(fm.km, 0)} km denne måneden` + (fm.kwh_per_100km != null
+      ? ` · ${nf(fm.kwh_per_100km, 1)} kWh/100 km fra stikkontakten` + (ore != null ? ` · ca. ${nf(fm.kwh_per_100km * ore / 10000, 2)} kr/km` : "")
+      : ` <span class="muted">(forbruk per km vises fra 20 km)</span>`);
+  }
   $("elbil-mnd").innerHTML = tabell([
     { t: "Måned", v: x => mndNavn(x.maaned, true) + (x.delvis ? ` <span class="muted">(fra ${fraDato})</span>` : "") },
     { t: "kWh", n: 1, v: x => nf(x.kwh, 0) }, { t: "Energi", n: 1, v: x => kr(x.energi_kr) },
@@ -1125,6 +1134,22 @@ function fuBlokk(e) {
       ${Object.entries(ev.brytere || {}).map(([k, t]) => `<button type="button" data-fu="bryter" data-v="${esc(k)}">${esc(t)}</button>`).join("")}
       <span class="sub fu-styr-status"></span>
     </div>`}</div>`;
+}
+function tegnBil(b) {
+  $("kort-bil").hidden = !b;
+  if (!b) return;
+  const vaaken = Date.now() / 1000 - b.ts < 120;
+  const lader = vaaken && b.lade_a > 0.5 && b.lade_v > 50;
+  const linjer = [
+    vaaken ? (b.i_gang ? "I gang" : lader ? `Lader, ${nf(b.lade_a * b.lade_v / 1000, 1)} kW inn i bilen` : "Våken")
+           : `Sover · målt ${esc(siden(b.ts))}`,
+    [b.batteritemp != null ? `batteri ${nf(b.batteritemp, 0)} °C` : "", b.utetemp != null ? `ute ${nf(b.utetemp, 0)} °C` : ""].filter(Boolean).join(" · "),
+    b.km != null ? `${nf(b.km, 0)} km` : "",
+    b.kapasitet != null ? `Kapasitet ${nf(b.kapasitet, 1)} Ah (≈ ${nf(b.kapasitet * 0.35, 0)} kWh)` : "",
+    b.celle_min != null ? `Celler ${nf(b.celle_min, 3)}–${nf(b.celle_maks, 3)} V, spredning ${nf((b.celle_maks - b.celle_min) * 1000, 0)} mV` +
+      (b.celler_ts ? ` <span class="muted">(${esc(siden(b.celler_ts))})</span>` : "") : ""];
+  $("bil").innerHTML = `<div class="big" style="font-size:22px">${nf(b.prosent, 0)} % <small>batteri</small></div>` +
+    `<div class="sub">${linjer.filter(Boolean).join("<br>")}</div>`;
 }
 function tegnShelly(navn, b) {
   $("kort-" + navn).hidden = !b;

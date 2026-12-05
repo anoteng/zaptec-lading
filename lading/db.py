@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS time_fukt (      -- timesnitt fra luftfukter/avfukter
   time INTEGER, enhet TEXT, fukt REAL, temp REAL, paa REAL, n INTEGER, PRIMARY KEY (time, enhet));
 CREATE TABLE IF NOT EXISTS time_shelly (    -- Shelly-releer (bereder, basseng): energi, sekunder i gang / releet på, høyeste effekt
   time INTEGER, enhet TEXT, kwh REAL, aktiv_sek REAL, rele_sek REAL, maks_w REAL, PRIMARY KEY (time, enhet));
+CREATE TABLE IF NOT EXISTS bil_logg (       -- OBD-modulen i bilen, høyst hvert 2. minutt mens bilen er våken (siste verdier)
+  ts INTEGER PRIMARY KEY, soc REAL, km REAL, batteritemp REAL, utetemp REAL, hv_v REAL, lade_a REAL, lade_v REAL,
+  kapasitet REAL, celle_min REAL, celle_maks REAL, celle_snitt REAL, i_gang INTEGER);
 CREATE TABLE IF NOT EXISTS vaer_varsel (     -- værvarsel per time (Open-Meteo), siste henting
   time INTEGER PRIMARY KEY, ute REAL, hentet INTEGER);
 CREATE TABLE IF NOT EXISTS lader_maaler (    -- laderens signerte MID-måler

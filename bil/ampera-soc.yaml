@@ -1,4 +1,4 @@
-# Batteriprosent fra Opel Ampera-e / Chevrolet Bolt EV over OBD2, for lading-tjenesten.
+# Batteri- og kjøredata fra Opel Ampera-e / Chevrolet Bolt EV over OBD2, for lading-tjenesten.
 #
 # Maskinvare: Waveshare ESP32-S3-RS485-CAN (CAN på GPIO15/16) og en OBD2-kabel med løse ledere:
 #   OBD pin 16 (+12 V, alltid på) → strøm +   (7–36 V)     OBD pin 6  (CAN-H) → CAN H
@@ -6,10 +6,20 @@
 # Ingen 120 Ω-terminering (bilens buss er terminert fra før).
 #
 # Hva den gjør: lytter på bilens drivlinje-CAN (500 kbit/s). Bare når det er trafikk (bilen er på eller lader),
-# spør den batterimodulen hvert 30. sekund om batteriprosenten (UDS 0x22, PID 0x8334 på 0x7E4, svar på 0x7EC,
-# prosent = A × 100 / 255, samme som OVMS bruker). Er bussen stille, sender den ingenting, så bilen vekkes ikke.
-# Siste verdi beholdes til modulen mister strømmen, og leses av tjenesten over HTTP:
-#   GET http://<adresse>/sensor/Batteri   og   /sensor/SoC%20alder (sekunder siden målingen)
+# spør den om batteridata (UDS 0x22 på 0x7E4/0x7E7, svar på 0x7EC/0x7EF; PID-er og formler som i OVMS sin
+# vehicle_boltev). Er bussen stille, sender den ingenting, så bilen vekkes ikke. Kilometerstand, utetemperatur og
+# om bilen er i gang leses rett fra trafikken på bussen. Siste verdier beholdes til modulen mister strømmen.
+#
+#   Spørres (0x7E4)               hvert      Fra trafikken
+#   0x8334 batteriprosent         30 s       0x120 kilometerstand
+#   0x434F batteritemperatur      60 s       0x4C1 utetemperatur
+#   0x432D batterispenning        30 s       0x0C9 bilen er i gang (tenning / forvarming)
+#   0x4369/0x4368 ladestrøm/-spenning i bilen  30 s
+#   0x41A3 / 0x45F9 kapasitet (Ah, 2017–18 / 2019+)  10 min
+#   0x4181–0x419F, 0x4200–0x4240 på 0x7E7: 96 cellespenninger, 30 min, bare når bilen ikke er i gang
+#
+# Tjenesten leser over HTTP, f.eks. GET http://<adresse>/sensor/Batteri (navnene under, mellomrom som %20).
+# «SoC alder» er sekunder siden batteriprosenten sist ble målt.
 #
 # Bygg:   esphome compile ampera-soc.yaml     (krever secrets.yaml, se secrets.example.yaml)
 # Første gang flashes den over USB-C, f.eks. på https://web.esphome.io, der WiFi også settes opp.
@@ -50,10 +60,25 @@ globals:
   - id: sist_trafikk   # millis() ved siste CAN-ramme fra bilen
     type: uint32_t
     initial_value: "0"
+  - id: vaaken_fra     # millis() da bussen våknet (etter minst 5 s stille)
+    type: uint32_t
+    initial_value: "0"
   - id: sist_soc       # millis() ved siste batteriprosent
     type: uint32_t
     initial_value: "0"
-  - id: antall_rammer  # feilsøking: rammer fra bilen, forespørsler sendt og svar fra batterimodulen
+  - id: sist_celler    # millis() ved siste fullstendige celleskann
+    type: uint32_t
+    initial_value: "0"
+  - id: km_raa         # fra ramme 0x120; 0 = ukjent
+    type: uint32_t
+    initial_value: "0"
+  - id: ute_raa        # fra ramme 0x4C1; 0 = ukjent
+    type: uint8_t
+    initial_value: "0"
+  - id: i_gang_raa     # fra ramme 0x0C9: 1 = i gang, 0 = av, 255 = ukjent
+    type: uint8_t
+    initial_value: "255"
+  - id: antall_rammer
     type: uint32_t
     initial_value: "0"
   - id: antall_sendt
@@ -76,40 +101,98 @@ canbus:
       - can_id: 0
         can_id_mask: 0   # alle rammer: bussen er våken
         then:
-          - lambda: "id(sist_trafikk) = millis(); id(antall_rammer)++;"
-      - can_id: 0x7EC        # svar fra batterimodulen
+          - lambda: |-
+              uint32_t naa = millis();
+              if (id(sist_trafikk) == 0 || naa - id(sist_trafikk) > 5000) id(vaaken_fra) = naa;
+              id(sist_trafikk) = naa;
+              id(antall_rammer)++;
+      - can_id: 0x120
+        then:
+          - lambda: |-
+              if (x.size() >= 4) id(km_raa) = ((uint32_t) x[0] << 24) | ((uint32_t) x[1] << 16) | (x[2] << 8) | x[3];
+      - can_id: 0x4C1
+        then:
+          - lambda: "if (x.size() >= 5) id(ute_raa) = x[4];"
+      - can_id: 0x0C9
+        then:
+          - lambda: "if (x.size() >= 1) id(i_gang_raa) = (x[0] & 0xC0) ? 1 : 0;"
+      - can_id: 0x7EC        # svar fra 0x7E4
         then:
           - lambda: |-
               id(antall_svar)++;
-              char hex[8 + 3 * 8 + 1] = {0};
-              int n = sprintf(hex, "%03X: ", (unsigned) can_id);
-              for (size_t i = 0; i < x.size() && i < 8; i++) n += sprintf(hex + n, "%02X ", x[i]);
-              static std::string logg;
-              logg = std::string(hex) + "| " + logg;
-              if (logg.size() > 240) logg.resize(240);
-              id(siste_svar).publish_state(logg);
-              // Enkeltramme fra batterimodulen: [lengde, 0x62, 0x83, 0x34, A, ...]
-              if (x.size() >= 5 && x[1] == 0x62 && x[2] == 0x83 && x[3] == 0x34) {
-                id(batteri).publish_state(x[4] * 100.0f / 255.0f);
-                id(sist_soc) = millis();
+              if (x.size() < 5 || x[1] != 0x62) return;
+              uint16_t pid = (x[2] << 8) | x[3];
+              uint16_t ab = x.size() >= 6 ? (x[4] << 8) | x[5] : 0;
+              switch (pid) {
+                case 0x8334: id(batteri).publish_state(x[4] * 100.0f / 255.0f); id(sist_soc) = millis(); break;
+                case 0x434F: id(batteritemp).publish_state((int) x[4] - 40); break;
+                case 0x432D: if (x.size() >= 6) id(hv_spenning).publish_state(ab * 0.52f); break;
+                case 0x4369: id(ladestrom).publish_state(x[4] * 0.2f); break;
+                case 0x4368: id(ladespenning).publish_state(x[4] * 2.0f); break;
+                case 0x41A3: if (x.size() >= 6) id(kapasitet).publish_state(ab / 10.0f); break;
+                case 0x45F9: if (x.size() >= 6) id(kapasitet_2019).publish_state(ab / 100.0f); break;
               }
+      - can_id: 0x7EF        # svar fra 0x7E7: cellespenninger
+        then:
+          - lambda: |-
+              if (x.size() < 6 || x[1] != 0x62) return;
+              uint16_t pid = (x[2] << 8) | x[3];
+              int nr = -1;
+              if (pid >= 0x4181 && pid <= 0x419F) nr = pid - 0x4181;            // celle 1–31
+              else if (pid >= 0x4200 && pid <= 0x4240) nr = pid - 0x4181 - 96;  // celle 32–96
+              if (nr < 0 || nr >= 96) return;
+              static float celler[96];
+              celler[nr] = 5.0f * ((x[4] << 8) | x[5]) / 65535.0f;
+              if (nr != 95) return;
+              // Siste celle: oppsummer skannet.
+              float mn = 99, mx = 0, sum = 0; int n = 0;
+              for (int i = 0; i < 96; i++) {
+                if (celler[i] < 2.0f || celler[i] > 4.5f) continue;
+                mn = std::min(mn, celler[i]); mx = std::max(mx, celler[i]); sum += celler[i]; n++;
+              }
+              if (n >= 90) {
+                id(celle_min).publish_state(mn);
+                id(celle_maks).publish_state(mx);
+                id(celle_snitt).publish_state(sum / n);
+                id(sist_celler) = millis();
+              }
+              for (int i = 0; i < 96; i++) celler[i] = 0;
 
 interval:
-  - interval: 30s
+  # Én forespørsel om gangen, høyst fire i sekundet, og bare når bussen er våken (og har vært det i 3 s).
+  - interval: 250ms
     then:
-      - if:
-          condition:
-            lambda: "return id(sist_trafikk) != 0 && millis() - id(sist_trafikk) < 5000;"
-          then:
-            - lambda: |-
-                id(antall_sendt)++;
-                std::vector<uint8_t> d{0x03, 0x22, 0x83, 0x34, 0xAA, 0xAA, 0xAA, 0xAA};
-                auto feil = id(bil_can).send_data(0x7E4, false, d);
-                auto st = id(bil_can).get_status();
-                char t[64];
-                snprintf(t, sizeof t, "feil=%d tx_feil=%d rx_feil=%d bus_off=%d",
-                         (int) feil, st.tx_error_counter, st.rx_error_counter, (int) st.bus_off);
-                id(sendestatus).publish_state(t);
+      - lambda: |-
+          uint32_t naa = millis();
+          if (id(sist_trafikk) == 0 || naa - id(sist_trafikk) > 5000 || naa - id(vaaken_fra) < 3000) return;
+          struct Pid { uint16_t pid; uint32_t hvert; };
+          static const Pid pids[] = {{0x8334, 30000}, {0x432D, 30000}, {0x4369, 30000}, {0x4368, 30000},
+                                     {0x434F, 60000}, {0x41A3, 600000}, {0x45F9, 600000}};
+          static uint32_t sist[7] = {0};
+          static bool sendt[7] = {false};
+          static int celle = -1;   // ≥ 0: celleskann pågår, neste celle
+          static uint32_t celle_forsok = 0;
+          auto send = [&](uint16_t til, uint16_t pid) {
+            std::vector<uint8_t> d{0x03, 0x22, (uint8_t) (pid >> 8), (uint8_t) pid, 0xAA, 0xAA, 0xAA, 0xAA};
+            id(bil_can).send_data(til, false, d);
+            id(antall_sendt)++;
+          };
+          for (int i = 0; i < 7; i++) {
+            if (!sendt[i] || naa - sist[i] >= pids[i].hvert) {
+              sist[i] = naa; sendt[i] = true;
+              send(0x7E4, pids[i].pid);
+              return;
+            }
+          }
+          // Cellespenninger: hver 30. min, bare når bilen ikke er i gang (spenningen er riktigst uten last).
+          if (celle < 0 && id(i_gang_raa) == 0 && (celle_forsok == 0 || naa - celle_forsok >= 1800000)) {
+            celle = 0;
+            celle_forsok = naa;
+          }
+          if (celle >= 0) {
+            send(0x7E7, celle < 31 ? 0x4181 + celle : 0x4181 + 96 + celle);
+            if (++celle >= 96) celle = -1;
+          }
 
 sensor:
   - platform: template
@@ -129,6 +212,91 @@ sensor:
       if (id(sist_soc) == 0) return NAN;
       return (millis() - id(sist_soc)) / 1000.0f;
   - platform: template
+    id: batteritemp
+    name: Batteritemp
+    unit_of_measurement: °C
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: hv_spenning
+    name: HV spenning
+    unit_of_measurement: V
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: ladestrom
+    name: Ladestrom
+    unit_of_measurement: A
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: ladespenning
+    name: Ladespenning
+    unit_of_measurement: V
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: kapasitet
+    name: Kapasitet
+    unit_of_measurement: Ah
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: kapasitet_2019
+    name: Kapasitet 2019
+    unit_of_measurement: Ah
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: celle_min
+    name: Celle min
+    unit_of_measurement: V
+    accuracy_decimals: 3
+    update_interval: never
+  - platform: template
+    id: celle_maks
+    name: Celle maks
+    unit_of_measurement: V
+    accuracy_decimals: 3
+    update_interval: never
+  - platform: template
+    id: celle_snitt
+    name: Celle snitt
+    unit_of_measurement: V
+    accuracy_decimals: 3
+    update_interval: never
+  - platform: template
+    name: Celler alder
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      if (id(sist_celler) == 0) return NAN;
+      return (millis() - id(sist_celler)) / 1000.0f;
+  - platform: template
+    name: Km
+    unit_of_measurement: km
+    accuracy_decimals: 1
+    update_interval: 10s
+    lambda: |-
+      if (id(km_raa) == 0) return NAN;
+      return id(km_raa) / 64.0f;
+  - platform: template
+    name: Utetemp
+    unit_of_measurement: °C
+    accuracy_decimals: 1
+    update_interval: 10s
+    lambda: |-
+      if (id(ute_raa) == 0) return NAN;
+      return id(ute_raa) / 2.0f - 40;
+  - platform: template
+    name: I gang
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      if (id(i_gang_raa) == 255) return NAN;
+      return id(i_gang_raa);
+  - platform: template
     id: can_alder
     name: CAN alder
     unit_of_measurement: s
@@ -140,17 +308,17 @@ sensor:
   - platform: template
     name: Rammer
     accuracy_decimals: 0
-    update_interval: 10s
+    update_interval: 60s
     lambda: "return id(antall_rammer);"
   - platform: template
     name: Sendt
     accuracy_decimals: 0
-    update_interval: 10s
+    update_interval: 60s
     lambda: "return id(antall_sendt);"
   - platform: template
     name: Svar
     accuracy_decimals: 0
-    update_interval: 10s
+    update_interval: 60s
     lambda: "return id(antall_svar);"
   - platform: wifi_signal
     name: WiFi
@@ -158,11 +326,3 @@ sensor:
   - platform: uptime
     name: Oppetid
     update_interval: 60s
-
-text_sensor:
-  - platform: template
-    id: siste_svar
-    name: Siste svar   # rå rammer fra 0x7EC, til feilsøking
-  - platform: template
-    id: sendestatus
-    name: Sendestatus

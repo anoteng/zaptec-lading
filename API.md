@@ -297,7 +297,23 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 
 ### Batteriprosent fra bilen (bare lesing)
 
-`/api/status` → `bil`: `null`, eller `{prosent, ts, mottatt}` fra OBD-modulen i bilen (`ts` = når den ble målt).
+`/api/status` → `bil`: `null`, eller siste verdier fra OBD-modulen i bilen. `ts` er når batteriprosenten ble målt;
+er den mer enn et par minutter gammel, sover bilen (eller er borte), og verdiene er de siste kjente.
+
+| Felt | Betyr |
+|---|---|
+| `prosent` | Batteriprosent (bilens egen, samme som OVMS bruker) |
+| `km` | Kilometerstand |
+| `batteritemp`, `utetemp` | °C |
+| `hv_v` | Batterispenning |
+| `lade_a`, `lade_v` | Strøm og spenning inn i bilens lader (AC); effekt ≈ `lade_a × lade_v` |
+| `kapasitet` | Batteriets kapasitet i Ah (× ca. 0,35 = kWh). Faller sakte når batteriet eldes |
+| `celle_min`, `celle_maks`, `celle_snitt`, `celler_ts` | Cellespenninger (V) fra siste skann av 96 celler, og når |
+| `i_gang` | Bilen er i gang (kjører eller forvarmer); `null` = ukjent |
+| `fra_logg` | `true` når verdiene er hentet fra databasen etter en omstart, før modulen har målt på nytt |
+
+`/api/regning` → `elbil.forbruk.maaneder[]`: `{maaned, km, kwh, kwh_per_100km}` (kWh fra laderen, med ladetap;
+`kwh_per_100km` er `null` under 20 km).
 Hver ny måling legges inn som batteriprosent i styringen (`styring.batteri` med `kilde: "bil"`), så det trengs
 ingen `batteri`-overstyring for å få riktig plan. Den gjelder også når bilen sover, siden bilen ikke kan bruke
 eller få strøm uten å være våken. Spør brukeren om prosenten bare når `bil` er `null` eller gammel.
@@ -321,6 +337,8 @@ eller få strøm uten å være våken. Spør brukeren om prosenten bare når `bi
 | Lader bilen nå? | `lader.modus == 3`, effekt i `lader.effekt_w` |
 | Når lader den i natt? | `styring.plan.valgte` (sammenhengende timer kan slås sammen til intervaller) |
 | Hvor mye strøm har bilen? | `bil.prosent` (målt, `bil.ts`) eller `styring.batteri.prosent_naa` (anslått nå) |
+| Hvor mye bruker bilen per km? | `/api/regning`: `elbil.forbruk.maaneder[].kwh_per_100km` |
+| Hvordan står det til med batteriet? | `bil.kapasitet` (Ah, over tid), `bil.celle_maks - bil.celle_min` (spredning), `bil.batteritemp` |
 | «Bilen er på 25 %, rekker den?» | `POST /api/overstyring` med `{"type":"batteri","prosent":25}`, og les så `styring.batteri` og `styring.plan.rekker_ikke` |
 | Hvorfor lader den ikke? | `styring.handling` og `styring.grunn` |
 | Er bilen full? | `styring.ferdig` (ikke `null`), eller `lader.modus` 5 med `lader.final_stop` `false` |

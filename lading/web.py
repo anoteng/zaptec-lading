@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import avtale, elbil, regning, status, styring, tuya, varmepumpe
+from . import avtale, bil, elbil, regning, status, styring, tuya, varmepumpe
 from .db import DB
 from .tilstand import Tilstand
 
@@ -82,7 +82,7 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
         return web.json_response({"overstyring": o})
 
     async def api_regning(_):
-        data = {**regning.bygg(db, cfg, tilstand), "elbil": elbil.bygg(db, cfg, tilstand),
+        data = {**regning.bygg(db, cfg, tilstand), "elbil": {**elbil.bygg(db, cfg, tilstand), "forbruk": bil.forbruk(db, cfg)},
                 **{e: elbil.shelly(db, cfg, e) for e in ("bereder", "basseng")}, "varmepumpe": elbil.varmepumpe(db, cfg)}
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 

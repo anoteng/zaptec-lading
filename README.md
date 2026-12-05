@@ -402,6 +402,12 @@ Andre biler trenger andre forespørsler, men tjenesten leser bare `sensor/Batter
 Hver ny måling legges inn som batteriprosent, som om den var skrevet inn på websiden. Siden viser «målt fra
 bilen». Er bilen borte, beholdes siste måling.
 
+Modulen henter også batteritemperatur, batterispenning, kapasitet (Ah), ladestrøm og -spenning i bilen, og de
+96 cellespenningene (hver halvtime når bilen er våken, men ikke i gang). Kilometerstand, utetemperatur og om bilen
+er i gang leses rett fra trafikken på bussen. Verdiene lagres i `bil_logg` (høyst hvert 2. minutt) og vises på
+kortet «Bilen». Med kilometerstanden regnes forbruk per måned i kWh per 100 km (fra stikkontakten, med ladetap)
+og kr per km.
+
 ## API
 
 | Sti | Innhold |

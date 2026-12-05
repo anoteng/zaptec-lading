@@ -1,11 +1,13 @@
-"""Batteriprosent fra bilen via en OBD2-modul (ESPHome, se bil/ampera-soc.yaml), lest lokalt over HTTP.
+"""Batteri- og kjøredata fra bilen via en OBD2-modul (ESPHome, se bil/ampera-soc.yaml), lest lokalt over HTTP.
 
-Modulen sitter i bilen og spør batteriet hvert 30. sekund når bilen er våken (kjører eller lader), og beholder siste
-verdi. Bilen kan ikke bruke eller få strøm uten å være våken, så siste verdi gjelder også når bilen sover.
+Modulen sitter i bilen og spør batteriet når bilen er våken (kjører eller lader), og beholder siste verdier. Bilen
+kan ikke bruke eller få strøm uten å være våken, så siste batteriprosent gjelder også når bilen sover.
 Hver ny måling legges inn som batterianslag i styringen (som om prosenten var skrevet inn), og planen regnes ut fra
-den: bilen lades til målet før avreise. Tjenesten sender aldri noe til bilen; det gjør bare modulen.
+den: bilen lades til målet før avreise. Resten (kilometerstand, temperaturer, kapasitet, cellespenninger) lagres i
+`bil_logg` og gir forbruk per km. Tjenesten sender aldri noe til bilen; det gjør bare modulen.
 """
 import asyncio
+import datetime as dt
 import logging
 import time
 
@@ -13,18 +15,37 @@ import aiohttp
 
 from . import styring
 from .db import DB
-from .tid import time_av
+from .tid import OSLO, time_av
 from .tilstand import Tilstand
 
 log = logging.getLogger("lading.bil")
 SJEKK_SEK = 30
-BORTE_SEK = 300  # så lenge uten svar før modulen regnes som borte (bilen er ute, eller modulen er uten strøm)
+BORTE_SEK = 300   # så lenge uten svar før modulen regnes som borte (bilen er ute, eller modulen er uten strøm)
+LOGG_SEK = 120    # høyst én rad i bil_logg så ofte
+FERSK_SEK = 120   # en måling så ny betyr at bilen er våken: hent alt
+
+# Felt → sensornavn i modulen (bil/ampera-soc.yaml)
+SENSORER = {
+    "batteritemp": "Batteritemp", "hv_v": "HV spenning", "lade_a": "Ladestrom", "lade_v": "Ladespenning",
+    "kapasitet_a": "Kapasitet", "kapasitet_b": "Kapasitet 2019", "celle_min": "Celle min", "celle_maks": "Celle maks",
+    "celle_snitt": "Celle snitt", "celler_alder": "Celler alder", "km": "Km", "utetemp": "Utetemp", "i_gang": "I gang",
+}
+LOGG_FELT = ("soc", "km", "batteritemp", "utetemp", "hv_v", "lade_a", "lade_v", "kapasitet", "celle_min",
+             "celle_maks", "celle_snitt", "i_gang")
 
 
 async def _les(http: aiohttp.ClientSession, adresse: str, navn: str):
-    async with http.get(f"{adresse}/sensor/{navn}", timeout=aiohttp.ClientTimeout(total=5)) as r:
+    async with http.get(f"{adresse}/sensor/{navn.replace(' ', '%20')}", timeout=aiohttp.ClientTimeout(total=8)) as r:
         r.raise_for_status()
         return (await r.json(content_type=None)).get("value")
+
+
+def _kapasitet(a, b) -> float | None:
+    """Kapasiteten i Ah: PID-en for 2017–18 eller for 2019+, den som gir en rimelig verdi."""
+    for v in (a, b):
+        if v is not None and 50 <= v <= 300:
+            return round(v, 1)
+    return None
 
 
 def bruk_maling(db: DB, cfg: dict, prosent: float, ts: float) -> bool:
@@ -40,6 +61,41 @@ def bruk_maling(db: DB, cfg: dict, prosent: float, ts: float) -> bool:
     return True
 
 
+def _logg(db: DB, b: dict):
+    sist = db.en("SELECT MAX(ts) t FROM bil_logg")["t"] or 0
+    if b["ts"] - sist < LOGG_SEK:
+        return
+    db.x(f"INSERT OR REPLACE INTO bil_logg (ts, {', '.join(LOGG_FELT)}) VALUES (?{', ?' * len(LOGG_FELT)})",
+         int(b["ts"]), *(b.get("prosent") if f == "soc" else b.get(f) for f in LOGG_FELT))
+
+
+def forbruk(db: DB, cfg: dict) -> dict:
+    """Kjørt distanse og forbruk per måned, fra kilometerstanden i bil_logg og energien laderen har levert.
+
+    Energien regnes fra første kilometerstand i måneden (eller fra måneden før) til siste, så den passer med
+    distansen. kWh per 100 km er «fra stikkontakten», med ladetap.
+    """
+    rader = db.alle("SELECT ts, km FROM bil_logg WHERE km IS NOT NULL ORDER BY ts")
+    if len(rader) < 2:
+        return {"fra": rader[0]["ts"] if rader else None, "maaneder": []}
+    per_mnd: dict[str, list] = {}
+    forrige = None
+    for r in rader:
+        m = dt.datetime.fromtimestamp(r["ts"], OSLO).strftime("%Y-%m")
+        if m not in per_mnd:
+            per_mnd[m] = [forrige or (r["ts"], r["km"]), (r["ts"], r["km"])]
+        per_mnd[m][1] = (r["ts"], r["km"])
+        forrige = (r["ts"], r["km"])
+    ut = []
+    for m, ((t0, k0), (t1, k1)) in per_mnd.items():
+        km = max(0.0, k1 - k0)
+        kwh = db.en("SELECT COALESCE(SUM(kwh), 0) k FROM time_lader WHERE time >= ? AND time < ?",
+                    time_av(t0) + 3600, time_av(t1) + 3600)["k"]
+        ut.append({"maaned": m, "km": round(km, 1), "kwh": round(kwh, 1),
+                   "kwh_per_100km": round(kwh / km * 100, 1) if km >= 20 else None})
+    return {"fra": rader[0]["ts"], "km_naa": round(rader[-1]["km"], 1), "maaneder": ut}
+
+
 async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSession):
     kilde = tilstand.kilder["bil"]
     adresse = cfg["bil"]["adresse"].strip().rstrip("/")
@@ -49,17 +105,33 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSessio
     if "://" not in adresse:
         adresse = "http://" + adresse
     sist_svar = None
+    alt_hentet = False
+    sist = db.en("SELECT * FROM bil_logg ORDER BY ts DESC LIMIT 1")
+    if sist:  # vis siste kjente verdier til modulen har målt på nytt
+        tilstand.bil = {**{f: sist[f] for f in LOGG_FELT if f != "soc"}, "prosent": sist["soc"], "ts": sist["ts"],
+                        "i_gang": None, "fra_logg": True}
     while True:
         naa = time.time()
         try:
             prosent = await _les(http, adresse, "Batteri")
-            alder = await _les(http, adresse, "SoC%20alder")
+            alder = await _les(http, adresse, "SoC alder")
             sist_svar = naa
             if prosent is None or alder is None:
                 kilde.ok("modulen er på, men har ikke fått batteriprosent ennå (bilen har ikke vært våken)")
             else:
                 ts = naa - float(alder)
-                tilstand.bil = {"prosent": round(float(prosent), 1), "ts": ts, "mottatt": naa}
+                b = {**(tilstand.bil or {}), "prosent": round(float(prosent), 1), "ts": ts, "mottatt": naa}
+                if float(alder) < FERSK_SEK or not alt_hentet:
+                    verdier = await asyncio.gather(*(_les(http, adresse, n) for n in SENSORER.values()))
+                    v = dict(zip(SENSORER, verdier))
+                    b.update({k: (round(x, 3) if isinstance(x, float) else x) for k, x in v.items()
+                              if k not in ("kapasitet_a", "kapasitet_b", "celler_alder")})
+                    b["kapasitet"] = _kapasitet(v["kapasitet_a"], v["kapasitet_b"])
+                    b["celler_ts"] = naa - v["celler_alder"] if v["celler_alder"] is not None else None
+                    b["i_gang"] = None if v["i_gang"] is None else bool(v["i_gang"])
+                    alt_hentet = True
+                    _logg(db, b)
+                tilstand.bil = b
                 if bruk_maling(db, cfg, float(prosent), ts):
                     tilstand.styr_naa.set()
                 kilde.ok(f"{float(prosent):.0f} %, målt for {_varighet(alder)} siden")
