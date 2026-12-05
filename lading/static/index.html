@@ -535,7 +535,7 @@ function tegn(d) {
   tegnStyring(d.styring);
   tegnVarmepumpe(d.varmepumpe);
   tegnFukt(d.tuya);
-  tegnBil(d.bil);
+  tegnBil(d.bil, (d.kilder || {}).bil);
   tegnShelly("bereder", d.bereder);
   tegnShelly("basseng", d.basseng);
 
@@ -1135,9 +1135,13 @@ function fuBlokk(e) {
       <span class="sub fu-styr-status"></span>
     </div>`}</div>`;
 }
-function tegnBil(b) {
-  $("kort-bil").hidden = !b;
-  if (!b) return;
+function tegnBil(b, k) {
+  $("kort-bil").hidden = !b && !(k && (k.sist_ok || k.feil));
+  if (!b) {
+    $("bil").innerHTML = `<div class="sub">${esc(k && (k.feil || k.info) || "Ingen data fra bilen ennå.")}` +
+      `<br>Verdiene kommer når bilen våkner (kjører eller lader).</div>`;
+    return;
+  }
   const vaaken = Date.now() / 1000 - b.ts < 120;
   const lader = vaaken && b.lade_a > 0.5 && b.lade_v > 50;
   const linjer = [
