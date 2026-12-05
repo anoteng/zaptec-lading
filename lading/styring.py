@@ -8,6 +8,10 @@ Modus i config.toml [styring]:
 Overstyring fra websiden (lagres i databasen): auto, lad_naa, pause, timer (N timer i dette vinduet) og
 batteri (batteriprosent nå og mål; antall timer regnes ut av energibehovet og den vanlige ladefarten).
 
+Batteriprosenten huskes til bilen kobles fra, også etter at overstyringen er ute (ved avreise, eller når noen
+velger «auto»). Står bilen fortsatt i laderen, har den ikke kjørt, så anslaget gjelder og vanlig døgnbehov
+brukes ikke.
+
 Bilen full: stopper bilen ladingen selv (eller trekker nesten ingenting over tid) etter å ha ladet i denne
 tilkoblingen, lagres det i databasen. Da lar styringen laderen være (ingen gjenopptak eller pause, bare
 effektvakta begrenser strømmen) til bilen kobles fra, eller «Lad nå»/egendefinert antall timer velges.
@@ -32,6 +36,7 @@ PAUSE, GJENOPPTA = 506, 507
 TICK = 15
 OVERSTYRINGER = ("auto", "lad_naa", "pause", "timer", "batteri")
 FERDIG = "bil_ferdig"
+ANSLAG = "batteri_anslag"  # sist innlagte batteriprosent; gjelder til bilen kobles fra
 FERDIG_MIN = 10       # bilen har stått stoppet av seg selv så lenge (ikke pauset av oss)
 TRIKLE_MIN = 30       # eller trukket under TRIKLE_KW så lenge, selv om den har fått lade
 TRIKLE_KW = 0.5
@@ -116,6 +121,7 @@ def sett_overstyring(db: DB, cfg: dict, type_: str, timer: int | None = None,
         r = db.en("SELECT kwh FROM time_lader WHERE time = ?", denne)
         o.update(prosent=round(float(prosent), 1), maal=round(float(maal), 1), kwh_ved_start=r["kwh"] if r else 0.0,
                  hev=None if hev is None else bool(hev))
+        db.lagre(ANSLAG, {k: o[k] for k in ("prosent", "maal", "satt", "kwh_ved_start")})
     db.lagre("overstyring", o)
     return o
 
@@ -212,7 +218,9 @@ class Styring:
         """Hva vi vil: lade eller ikke, og med hvilken strøm. Ren beregning uten sideeffekter."""
         sc, t = self.sc, self.tilstand
         o = overstyring(self.db, naa_ts)
-        batteri = batteribehov(self.db, self.cfg, o, naa_ts) if o and o["type"] == "batteri" else None
+        # Batteriprosenten fra overstyringen, eller den sist innlagte så lenge bilen ikke er koblet fra (bare i auto).
+        bo = o if o and o["type"] == "batteri" else None if o else self.db.hent(ANSLAG)
+        batteri = batteribehov(self.db, self.cfg, bo, naa_ts) if bo else None
         profil = husprofil(self.db, naa_ts)
         fart = ladefart(self.db, self.cfg, naa_ts)
         dogn_kwh = None if batteri or (o and o["type"] == "timer") else ladebehov(self.db, self.cfg, naa_ts)
@@ -228,7 +236,7 @@ class Styring:
         tak = timetak(self.db, self.cfg, t, naa_ts, profil=profil)
         p = lag_plan(tak)
         valg = None
-        if batteri and p["rekker_ikke"] and tak.get("flere"):
+        if batteri and o and o["type"] == "batteri" and p["rekker_ikke"] and tak.get("flere"):
             hev, tak2, p2 = 0, tak, p
             while p2["rekker_ikke"] and tak2.get("flere") and hev < 3:
                 hev += 1
@@ -390,6 +398,13 @@ class Styring:
                 # «Lad nå» gjelder til bilen kobles fra, og batteriprosenten stemmer ikke etter en kjøretur.
                 self.db.lagre("overstyring", None)
             self.var_tilkoblet = tilkoblet
+            an = self.db.hent(ANSLAG)
+            if an and modus == 1 and naa_ts - lader["ts"] <= 300 and self.db.en(
+                    "SELECT 1 FROM lader WHERE ts >= ? AND modus IN (2, 3, 5) LIMIT 1", int(an["satt"])):
+                # Koblet fra etter at prosenten ble lagt inn (også om tjenesten var nede da). Lagt inn før bilen
+                # ble koblet til, gjelder den fortsatt.
+                self.db.lagre(ANSLAG, None)
+                log.info("batteriprosenten er glemt: bilen er koblet fra")
         if modus == 3:
             self.gjenopptak_uten_lading = 0
         satt = self.satt_strom if self.satt_strom is not None else lader.get("strom_satt")

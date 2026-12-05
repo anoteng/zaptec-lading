@@ -82,7 +82,7 @@ De viktigste feltene:
 | `grunn` | Hvorfor, f.eks. «venter til 01:00» eller «timetak 9.7 kWh: …» |
 | `lade`, `strom` | Om styringen vil lade akkurat nå, og med hvor mange ampere |
 | `overstyring` | `null` (automatisk) eller `{type, satt, til, timer?, prosent?, maal?}` |
-| `batteri` | `null`, eller ved `batteri`-overstyring: `prosent` (lagt inn), `maal`, `prosent_naa` (anslått), `levert_kwh` siden, `trenger_kwh`, `kwh_per_time` (vanlig ladefart) og `timer` som trengs fra nå |
+| `batteri` | `null`, eller ved `batteri`-overstyring (og i auto så lenge bilen ikke er koblet fra etter at prosenten ble lagt inn): `prosent` (lagt inn), `maal`, `prosent_naa` (anslått), `levert_kwh` siden, `trenger_kwh`, `kwh_per_time` (vanlig ladefart) og `timer` som trengs fra nå |
 | `maal_prosent` | Standard mål for batteriprosent |
 | `batteri_valg` | `null`, eller når målet bare nås ved å heve kapasitetstrinnet: `svar` (`null` = ikke svart, `true` = hev, `false` = hold), `maal`, `prosent_under` (det som rekkes under trinnet), `til` og `hevet_til` (kWh-grensene), `ekstra_kr` (nettleie ekstra denne måneden) og `rekker_hevet` |
 | `plan.valgte` | Starttidspunktene for de planlagte ladetimene |
@@ -127,7 +127,7 @@ og `"hev": true/false`. Svar på «lade helt opp?» uten å legge inn prosenten 
 | `lad_naa` | Lader nå med full strøm, **uten** tak for kapasitetstrinnet. Fasevakta gjelder fortsatt | 12 timer, eller til bilen kobles fra |
 | `pause` | Ingen lading | Neste avreise (standard 07:00) |
 | `timer` | `timer` = 0–24 ladetimer i vinduet fram til neste avreise. Timer som allerede er ladet, teller med | Neste avreise |
-| `batteri` | `prosent` = batterinivået bilen viser nå (0–100), `maal` = ønsket nivå (standard `maal_prosent`, 80). Behovet i kWh (`batteri_kwh`, `virkningsgrad`) fylles i de gunstigste timene under kapasitetstrinnet. Krever målet et høyere trinn, heves grensen bare med `hev: true` (se `styring.batteri_valg`); ellers lades det som får plass | Neste avreise, eller til bilen kobles fra |
+| `batteri` | `prosent` = batterinivået bilen viser nå (0–100), `maal` = ønsket nivå (standard `maal_prosent`, 80). Behovet i kWh (`batteri_kwh`, `virkningsgrad`) fylles i de gunstigste timene under kapasitetstrinnet. Krever målet et høyere trinn, heves grensen bare med `hev: true` (se `styring.batteri_valg`); ellers lades det som får plass | Neste avreise, eller til bilen kobles fra. Prosenten huskes i auto til bilen kobles fra |
 
 En ny overstyring erstatter den forrige. Bare én kan gjelde om gangen.
 

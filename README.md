@@ -46,8 +46,9 @@ Prioriteringene er, i rekkefølge:
   - **Ikke lad i natt.**
   - **Annet antall timer** i natt.
   - **Batteriprosent:** legg inn hva bilen viser og hvor høyt den skal lades (standard 80 %), så planlegges
-    behovet i kWh. Siden viser anslått batterinivå underveis, ut fra det laderen har levert. Gjelder til avreise,
-    eller til bilen kobles fra. Rekker ikke bilen målet uten å heve kapasitetstrinnet, spør siden om den skal
+    behovet i kWh. Siden viser anslått batterinivå underveis, ut fra det laderen har levert. Valget gjelder til
+    avreise, eller til bilen kobles fra. Selve batteriprosenten huskes til bilen kobles fra, også i automatisk
+    modus: står bilen i laderen etter avreise, lades den ikke igjen før anslaget er under målet. Rekker ikke bilen målet uten å heve kapasitetstrinnet, spør siden om den skal
     lades helt opp, med prisen for det. Er det ikke svart innen tre minutter, kommer spørsmålet som push-varsel
     (lenka åpner dialogen når `LADING_VARSEL_LENKE` er satt). Uten svar holdes trinnet.
   - **Automatisk:** tilbake til planen.
