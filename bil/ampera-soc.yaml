@@ -1,0 +1,168 @@
+# Batteriprosent fra Opel Ampera-e / Chevrolet Bolt EV over OBD2, for lading-tjenesten.
+#
+# Maskinvare: Waveshare ESP32-S3-RS485-CAN (CAN på GPIO15/16) og en OBD2-kabel med løse ledere:
+#   OBD pin 16 (+12 V, alltid på) → strøm +   (7–36 V)     OBD pin 6  (CAN-H) → CAN H
+#   OBD pin 4/5 (jord)            → strøm −                OBD pin 14 (CAN-L) → CAN L
+# Ingen 120 Ω-terminering (bilens buss er terminert fra før).
+#
+# Hva den gjør: lytter på bilens drivlinje-CAN (500 kbit/s). Bare når det er trafikk (bilen er på eller lader),
+# spør den batterimodulen hvert 30. sekund om batteriprosenten (UDS 0x22, PID 0x8334 på 0x7E4, svar på 0x7EC,
+# prosent = A × 100 / 255, samme som OVMS bruker). Er bussen stille, sender den ingenting, så bilen vekkes ikke.
+# Siste verdi beholdes til modulen mister strømmen, og leses av tjenesten over HTTP:
+#   GET http://<adresse>/sensor/Batteri   og   /sensor/SoC%20alder (sekunder siden målingen)
+#
+# Bygg:   esphome compile ampera-soc.yaml     (krever secrets.yaml, se secrets.example.yaml)
+# Første gang flashes den over USB-C, f.eks. på https://web.esphome.io, der WiFi også settes opp.
+# Senere oppdateringer går over WiFi:  esphome upload ampera-soc.yaml --device <adresse>
+
+esphome:
+  name: ampera-soc
+  friendly_name: Ampera-e batteri
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+wifi:
+  power_save_mode: light
+  # Uten kjent nett (eller hvis det ikke finnes) lager den et eget nett for oppsett.
+  ap:
+    ssid: Ampera-SoC oppsett
+    password: !secret ap_passord
+
+captive_portal:
+improv_serial:   # WiFi-oppsett over USB fra web.esphome.io
+
+ota:
+  - platform: esphome
+    password: !secret ota_passord
+
+# Bare lesing: ingen knapper eller brytere, så siden kan ikke endre noe.
+web_server:
+  port: 80
+  version: 3
+
+globals:
+  - id: sist_trafikk   # millis() ved siste CAN-ramme fra bilen
+    type: uint32_t
+    initial_value: "0"
+  - id: sist_soc       # millis() ved siste batteriprosent
+    type: uint32_t
+    initial_value: "0"
+  - id: antall_rammer  # feilsøking: rammer fra bilen, forespørsler sendt og svar fra batterimodulen
+    type: uint32_t
+    initial_value: "0"
+  - id: antall_sendt
+    type: uint32_t
+    initial_value: "0"
+  - id: antall_svar
+    type: uint32_t
+    initial_value: "0"
+
+canbus:
+  - platform: esp32_can
+    id: bil_can
+    tx_pin: GPIO15
+    rx_pin: GPIO16
+    can_id: 0x7E4
+    bit_rate: 500KBPS
+    rx_queue_len: 256          # bilen sender ~400 rammer/s; med standardkøen (5) forsvinner svarene
+    max_frames_per_loop: 200
+    on_frame:
+      - can_id: 0
+        can_id_mask: 0   # alle rammer: bussen er våken
+        then:
+          - lambda: "id(sist_trafikk) = millis(); id(antall_rammer)++;"
+      - can_id: 0x7EC        # svar fra batterimodulen
+        then:
+          - lambda: |-
+              id(antall_svar)++;
+              char hex[8 + 3 * 8 + 1] = {0};
+              int n = sprintf(hex, "%03X: ", (unsigned) can_id);
+              for (size_t i = 0; i < x.size() && i < 8; i++) n += sprintf(hex + n, "%02X ", x[i]);
+              static std::string logg;
+              logg = std::string(hex) + "| " + logg;
+              if (logg.size() > 240) logg.resize(240);
+              id(siste_svar).publish_state(logg);
+              // Enkeltramme fra batterimodulen: [lengde, 0x62, 0x83, 0x34, A, ...]
+              if (x.size() >= 5 && x[1] == 0x62 && x[2] == 0x83 && x[3] == 0x34) {
+                id(batteri).publish_state(x[4] * 100.0f / 255.0f);
+                id(sist_soc) = millis();
+              }
+
+interval:
+  - interval: 30s
+    then:
+      - if:
+          condition:
+            lambda: "return id(sist_trafikk) != 0 && millis() - id(sist_trafikk) < 5000;"
+          then:
+            - lambda: |-
+                id(antall_sendt)++;
+                std::vector<uint8_t> d{0x03, 0x22, 0x83, 0x34, 0xAA, 0xAA, 0xAA, 0xAA};
+                auto feil = id(bil_can).send_data(0x7E4, false, d);
+                auto st = id(bil_can).get_status();
+                char t[64];
+                snprintf(t, sizeof t, "feil=%d tx_feil=%d rx_feil=%d bus_off=%d",
+                         (int) feil, st.tx_error_counter, st.rx_error_counter, (int) st.bus_off);
+                id(sendestatus).publish_state(t);
+
+sensor:
+  - platform: template
+    id: batteri
+    name: Batteri
+    unit_of_measurement: "%"
+    device_class: battery
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: soc_alder
+    name: SoC alder
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      if (id(sist_soc) == 0) return NAN;
+      return (millis() - id(sist_soc)) / 1000.0f;
+  - platform: template
+    id: can_alder
+    name: CAN alder
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      if (id(sist_trafikk) == 0) return NAN;
+      return (millis() - id(sist_trafikk)) / 1000.0f;
+  - platform: template
+    name: Rammer
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: "return id(antall_rammer);"
+  - platform: template
+    name: Sendt
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: "return id(antall_sendt);"
+  - platform: template
+    name: Svar
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: "return id(antall_svar);"
+  - platform: wifi_signal
+    name: WiFi
+    update_interval: 60s
+  - platform: uptime
+    name: Oppetid
+    update_interval: 60s
+
+text_sensor:
+  - platform: template
+    id: siste_svar
+    name: Siste svar   # rå rammer fra 0x7EC, til feilsøking
+  - platform: template
+    id: sendestatus
+    name: Sendestatus

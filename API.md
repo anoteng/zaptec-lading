@@ -82,7 +82,7 @@ De viktigste feltene:
 | `grunn` | Hvorfor, f.eks. «venter til 01:00» eller «timetak 9.7 kWh: …» |
 | `lade`, `strom` | Om styringen vil lade akkurat nå, og med hvor mange ampere |
 | `overstyring` | `null` (automatisk) eller `{type, satt, til, timer?, prosent?, maal?}` |
-| `batteri` | `null`, eller ved `batteri`-overstyring (og i auto så lenge bilen ikke er koblet fra etter at prosenten ble lagt inn): `prosent` (lagt inn), `maal`, `prosent_naa` (anslått), `levert_kwh` siden, `trenger_kwh`, `kwh_per_time` (vanlig ladefart) og `timer` som trengs fra nå |
+| `batteri` | `null`, eller ved `batteri`-overstyring (og i auto så lenge bilen ikke er koblet fra etter at prosenten ble lagt inn eller målt): `prosent` (lagt inn eller målt), `kilde` (`bil` = målt av OBD-modulen, `manuelt`), `satt` (epoch for målingen/innleggingen), `maal`, `prosent_naa` (anslått), `levert_kwh` siden, `trenger_kwh`, `kwh_per_time` (vanlig ladefart) og `timer` som trengs fra nå |
 | `maal_prosent` | Standard mål for batteriprosent |
 | `batteri_valg` | `null`, eller når målet bare nås ved å heve kapasitetstrinnet: `svar` (`null` = ikke svart, `true` = hev, `false` = hold), `maal`, `prosent_under` (det som rekkes under trinnet), `til` og `hevet_til` (kWh-grensene), `ekstra_kr` (nettleie ekstra denne måneden) og `rekker_hevet` |
 | `plan.valgte` | Starttidspunktene for de planlagte ladetimene |
@@ -295,6 +295,13 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 | `ts` | Tidspunkt for siste avlesing |
 | `historikk` | Siste 48 timer: `[[time, kWh, minutter i gang], …]` |
 
+### Batteriprosent fra bilen (bare lesing)
+
+`/api/status` → `bil`: `null`, eller `{prosent, ts, mottatt}` fra OBD-modulen i bilen (`ts` = når den ble målt).
+Hver ny måling legges inn som batteriprosent i styringen (`styring.batteri` med `kilde: "bil"`), så det trengs
+ingen `batteri`-overstyring for å få riktig plan. Den gjelder også når bilen sover, siden bilen ikke kan bruke
+eller få strøm uten å være våken. Spør brukeren om prosenten bare når `bil` er `null` eller gammel.
+
 ### `GET /helse`
 
 `200 {"ok": true}` når Tibber og Zaptec svarer, ellers `503 {"ok": false}`.
@@ -313,6 +320,7 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 |---|---|
 | Lader bilen nå? | `lader.modus == 3`, effekt i `lader.effekt_w` |
 | Når lader den i natt? | `styring.plan.valgte` (sammenhengende timer kan slås sammen til intervaller) |
+| Hvor mye strøm har bilen? | `bil.prosent` (målt, `bil.ts`) eller `styring.batteri.prosent_naa` (anslått nå) |
 | «Bilen er på 25 %, rekker den?» | `POST /api/overstyring` med `{"type":"batteri","prosent":25}`, og les så `styring.batteri` og `styring.plan.rekker_ikke` |
 | Hvorfor lader den ikke? | `styring.handling` og `styring.grunn` |
 | Er bilen full? | `styring.ferdig` (ikke `null`), eller `lader.modus` 5 med `lader.final_stop` `false` |
@@ -334,8 +342,9 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 
 ## Begrensninger
 
-- **Bilen:** batterinivå meldes ikke. Uten innlagt batteriprosent planlegges bilens vanlige forbruk de siste 14 dagene.
-  Med `batteri` er nivået underveis et anslag ut fra levert energi og `virkningsgrad`.
+- **Bilen:** batterinivået kommer fra OBD-modulen (`bil`) når den er satt opp. Ellers planlegges bilens vanlige
+  forbruk de siste 14 dagene, med mindre prosenten legges inn. Mellom målingene er nivået et anslag ut fra levert
+  energi og `virkningsgrad`.
 - **Laderen:** ladestrømmen i ampere kan ikke settes direkte, og det finnes ikke noe kWh-mål.
 - **Varmepumpen:** styres via MELCloud Home sitt uoffisielle API, med noen sekunders forsinkelse.
   Innetemperaturen (`rom`) måles av pumpas IR-sensor, altså overflater i rommet, ikke lufta. Ved vedfyring viser

@@ -6,3 +6,7 @@ data/
 # Lokale notater og driftsoppsett, publiseres ikke
 PLAN.md
 drift/
+
+# ESPHome (bil/): passord og byggefiler
+bil/secrets.yaml
+bil/.esphome/

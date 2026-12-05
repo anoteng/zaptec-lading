@@ -153,6 +153,7 @@ def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
         "priser": priser(db, cfg, dognstart(idag), dognstart(idag + dt.timedelta(days=2))),
         "timer": timer,
         "varmepumpe": tilstand.varmepumpe,
+        "bil": tilstand.bil,
         "tuya": {**tilstand.tuya, "historikk": tuya.historikk(db, time_av(ts) + 3600)} if tilstand.tuya else None,
         **{t.navn: {**getattr(tilstand, t.navn), "historikk": shelly.historikk(db, t.navn, time_av(ts) + 3600)}
            if getattr(tilstand, t.navn) else None for t in shelly.TYPER},

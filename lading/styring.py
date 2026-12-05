@@ -79,7 +79,8 @@ def batteribehov(db: DB, cfg: dict, o: dict, naa_ts: float) -> dict:
     # så 13,01 kWh ved 6,5 kWh/t ikke blir tre timer.
     gaatt = (naa_ts - time_av(naa_ts)) / 3600
     timer = math.ceil(trenger / fart + gaatt - 0.05) if trenger > 0.1 else 0
-    return {"prosent": o["prosent"], "maal": o["maal"], "prosent_naa": round(naa_pst, 1), "levert_kwh": round(levert, 1),
+    return {"prosent": o["prosent"], "satt": o["satt"], "kilde": o.get("kilde", "manuelt"),
+            "maal": o["maal"], "prosent_naa": round(naa_pst, 1), "levert_kwh": round(levert, 1),
             "trenger_kwh": round(trenger, 1), "kwh_per_time": fart, "timer": max(0, timer)}
 
 
@@ -219,7 +220,11 @@ class Styring:
         sc, t = self.sc, self.tilstand
         o = overstyring(self.db, naa_ts)
         # Batteriprosenten fra overstyringen, eller den sist innlagte så lenge bilen ikke er koblet fra (bare i auto).
-        bo = o if o and o["type"] == "batteri" else None if o else self.db.hent(ANSLAG)
+        an = self.db.hent(ANSLAG)
+        bo = o if o and o["type"] == "batteri" else None if o else an
+        if bo is o and o and an and an.get("kilde") == "bil" and an["satt"] > o["satt"]:
+            # Målt fra bilen etter at prosenten ble skrevet inn: målingen gjelder, målet fra overstyringen.
+            bo = {**o, **{k: an[k] for k in ("prosent", "satt", "kwh_ved_start", "kilde")}}
         batteri = batteribehov(self.db, self.cfg, bo, naa_ts) if bo else None
         profil = husprofil(self.db, naa_ts)
         fart = ladefart(self.db, self.cfg, naa_ts)

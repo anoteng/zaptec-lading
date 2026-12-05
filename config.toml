@@ -147,6 +147,11 @@ adresse = ""               # varmtvannsbereder, f.eks. 192.168.1.50; tom = av
 [basseng]
 adresse = ""               # basseng/spa eller annen utekontakt som skal stå på; tom = av
 
+# Batteriprosent fra bilen: OBD2-modul med ESPHome (se bil/ampera-soc.yaml, Opel Ampera-e / Chevrolet Bolt EV).
+# Hver måling legges inn som batteriprosent i styringen. Gi modulen fast IP i ruteren.
+[bil]
+adresse = ""               # f.eks. 192.168.1.60; tom = av
+
 [web]
 host = "127.0.0.1"         # IKKE 0.0.0.0: websiden har ingen innlogging
 port = 8093

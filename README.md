@@ -380,6 +380,28 @@ hvis et rele går av eller en Shelly ikke har svart på 10 minutter, siden appar
 3. Sett `LADING_BEREDER_ADRESSE` / `LADING_BASSENG_ADRESSE` og `SHELLY_PASSORD` (brukeren er `admin`, samme passord
    på alle) i `.env`, og start tjenesten på nytt.
 
+## Batteriprosent fra bilen (OBD2)
+
+Med en OBD2-modul i bilen leses batteriprosenten automatisk, og planen lader til målet (standard 80 %) før avreise
+i stedet for å gjette ut fra vanlig forbruk. Oppsettet i `bil/ampera-soc.yaml` er laget for **Opel Ampera-e /
+Chevrolet Bolt EV** (PID 0x8334 på 0x7E4, som OVMS bruker) og en **Waveshare ESP32-S3-RS485-CAN** med ESPHome.
+Andre biler trenger andre forespørsler, men tjenesten leser bare `sensor/Batteri` og `sensor/SoC alder` over HTTP.
+
+- Modulen spør bare når bilen er våken (kjører eller lader), og sender ingenting når bussen er stille, så bilen
+  vekkes ikke. Den trekker likevel litt strøm fra 12 V-batteriet hele tiden. Trekk den ut hvis bilen skal stå
+  ubrukt lenge uten å lade.
+- Kobling fra OBD-pluggen: pinne 16 (+12 V) til strøm +, 4 og 5 (jord) til strøm −, 6 til CAN H, 14 til CAN L.
+  Ingen 120 Ω-terminering. Mål lederne med multimeter; fargene varierer.
+
+1. Installer ESPHome (`pip install esphome` i et eget venv), kopier `bil/secrets.example.yaml` til
+   `bil/secrets.yaml` og fyll inn passord.
+2. `esphome compile bil/ampera-soc.yaml`, og flash `firmware.factory.bin` over USB-C på https://web.esphome.io.
+   Sett WiFi der. Senere oppdateringer: `esphome upload bil/ampera-soc.yaml --device <adresse>`.
+3. Gi modulen fast IP i ruteren, sett `LADING_BIL_ADRESSE` i `.env` og start tjenesten på nytt.
+
+Hver ny måling legges inn som batteriprosent, som om den var skrevet inn på websiden. Siden viser «målt fra
+bilen». Er bilen borte, beholdes siste måling.
+
 ## API
 
 | Sti | Innhold |
@@ -449,7 +471,8 @@ Databasen vokser med ca. 9 000 rader i døgnet, noen hundre MB i året.
 
 ## Begrensninger
 
-- Bilen melder ikke batterinivå. Uten innlagt batteriprosent planlegges bilens vanlige forbruk de siste 14 dagene.
+- Laderen får ikke batterinivå fra bilen. Uten OBD2-modul (se over) eller innlagt batteriprosent planlegges bilens
+  vanlige forbruk de siste 14 dagene.
 - Tariffen som følger med, er Elvias. Henting av timeverdier fra nettselskapet virker bare for Elvia.
 - Én lader og én bil.
 - Fasevakta ser på L1 og L3. Det er det måleren gir i IT-nett.
@@ -475,6 +498,7 @@ lading/
   varmepumpe.py MELCloud Home: status, styring og strømforbruk per time
   tuya.py       luftfukter og avfukter lokalt (Tuya/Smart Life)
   shelly.py     bereder og basseng bak Shelly-releer (bare avlesing og varsel)
+  bil.py        batteriprosent fra OBD2-modulen i bilen (bil/ampera-soc.yaml, ESPHome)
   klima.py      utetemperatur, vedfyring, graddager, temperaturmodell og værvarsel
   varsel.py     push-varsler via ntfy (python -m lading.varsel sender et testvarsel)
   avtale.py     strømavtale og støtteordning

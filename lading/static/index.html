@@ -538,7 +538,7 @@ function tegn(d) {
   tegnShelly("basseng", d.basseng);
 
   // Kilder
-  const NAVN = { tibber: "Tibber Pulse", zaptec: "Zaptec", priser: "Spotpriser", elvia: "Elvia", varmepumpe: "Varmepumpe", tuya: "Luftfukting (lokalt)", bereder: "Bereder (Shelly)", basseng: "Basseng (Shelly)", vaer: "Værvarsel" };
+  const NAVN = { tibber: "Tibber Pulse", zaptec: "Zaptec", priser: "Spotpriser", elvia: "Elvia", varmepumpe: "Varmepumpe", tuya: "Luftfukting (lokalt)", bereder: "Bereder (Shelly)", basseng: "Basseng (Shelly)", bil: "Bil (OBD)", vaer: "Værvarsel" };
   $("kilder").innerHTML = tabell([
     { t: "Kilde", v: ([k, v]) => `<span style="display:inline-flex;align-items:center;gap:6px"><i class="dot" style="background:${v.feil ? "var(--crit)" : v.sist_ok ? "var(--good)" : "var(--muted)"}"></i>${NAVN[k]}</span>` },
     { t: "Sist OK", v: ([k, v]) => siden(v.sist_ok) + (v.info ? `<br><span class="muted">${esc(v.info)}</span>` : "") + (v.feil ? `<br><span class="err">${esc(v.feil)}</span>` : "") }],
@@ -585,7 +585,9 @@ function tegnStyring(st) {
     $("st-prosent").value = b ? Math.round(b.prosent_naa) : "";
     $("st-maal").value = b ? b.maal : (st.maal_prosent || 100);
   }
-  $("st-batteri").innerHTML = b ? `Anslått batteri nå: <b>${nf(b.prosent_naa, 0)} %</b> (lagt inn ${nf(b.prosent, 0)} %, ladet ${nf(b.levert_kwh, 1)} kWh siden). ` +
+  $("st-batteri").innerHTML = b ? `Anslått batteri nå: <b>${nf(b.prosent_naa, 0)} %</b> (` +
+    (b.kilde === "bil" ? `målt fra bilen ${nf(b.prosent, 0)} % ${klokke(b.satt)}` : `lagt inn ${nf(b.prosent, 0)} %`) +
+    (b.levert_kwh >= 0.1 ? `, ladet ${nf(b.levert_kwh, 1)} kWh siden). ` : "). ") +
     (b.trenger_kwh > 0.1 ? `Trenger ca. ${nf(b.trenger_kwh, 0)} kWh til ${nf(b.maal, 0)} %` + (p ? `, fordelt på ${p.behov} ${p.behov === 1 ? "time" : "timer"}.` : ".")
              : `Målet på ${nf(b.maal, 0)} % er anslått nådd.`) +
     (p && p.rekker_ikke ? ` <span class="err">Rekker ikke helt før avreise: det er bare ${p.timer.filter(x => !x.forbi).length} timer igjen.</span>` : "")
