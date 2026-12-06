@@ -402,6 +402,11 @@ Andre biler trenger andre forespørsler, men tjenesten leser bare `sensor/Batter
 Hver ny måling legges inn som batteriprosent, som om den var skrevet inn på websiden. Siden viser «målt fra
 bilen». Er bilen borte, beholdes siste måling.
 
+**Forvarming:** står laderen på pause, får ikke bilen strøm fra nettet, og forvarmingen tar strømmen fra batteriet.
+Melder modulen at bilen er i gang mens den står i laderen, gjenopptar styringen derfor ladingen med lav strøm
+(`forvarm_strom`, standard 10 A, aldri over effektvakta), også når bilen er full eller utenfor ladetimene. Når bilen
+slår seg av, pauses laderen igjen. Manuell pause gjelder likevel.
+
 Modulen henter også batteritemperatur, batterispenning, kapasitet (Ah), ladestrøm og -spenning i bilen, og de
 96 cellespenningene (hver halvtime når bilen er våken, men ikke i gang). Kilometerstand, utetemperatur og om bilen
 er i gang leses rett fra trafikken på bussen. Verdiene lagres i `bil_logg` (høyst hvert 2. minutt) og vises på

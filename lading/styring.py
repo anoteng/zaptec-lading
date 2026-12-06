@@ -12,6 +12,10 @@ Batteriprosenten huskes til bilen kobles fra, også etter at overstyringen er ut
 velger «auto»). Står bilen fortsatt i laderen, har den ikke kjørt, så anslaget gjelder og vanlig døgnbehov
 brukes ikke.
 
+Forvarming: melder OBD-modulen at bilen er i gang mens den står i laderen (den kan ikke kjøre da), forvarmer den.
+Da gjenopptas laderen med lav strøm (forvarm_strom, og aldri over effektvakta), så varmen tas fra nettet og ikke
+fra batteriet, også om bilen er full eller vi er utenfor ladetimene. Manuell pause gjelder likevel.
+
 Bilen full: stopper bilen ladingen selv (eller trekker nesten ingenting over tid) etter å ha ladet i denne
 tilkoblingen, lagres det i databasen. Da lar styringen laderen være (ingen gjenopptak eller pause, bare
 effektvakta begrenser strømmen) til bilen kobles fra, eller «Lad nå»/egendefinert antall timer velges.
@@ -266,7 +270,14 @@ class Styring:
             return ut
         lad_naa = bool(o and o["type"] == "lad_naa")
         ferdig = ferdig if not lad_naa else None
-        if not lad_naa and not ferdig and denne not in p["valgte"]:
+        # Forvarming utenom ladetimene: lad med lav strøm så varmen kommer fra nettet.
+        b = t.bil or {}
+        forvarm = bool(b.get("i_gang") and naa_ts - b.get("mottatt", 0) < 90 and b["mottatt"] - b.get("ts", 0) < 120
+                       and not lad_naa and (ferdig or denne not in p["valgte"]))
+        ut["forvarm"] = forvarm
+        if forvarm:
+            ferdig = None
+        if not lad_naa and not ferdig and not forvarm and denne not in p["valgte"]:
             nest = next((s for s in p["valgte"] if s > denne), None)
             if batteri and batteri["trenger_kwh"] <= 0.1:
                 ut["grunn"] = f"batteriet er anslått å være på {batteri['prosent_naa']:.0f} % (mål {batteri['maal']:.0f} %)"
@@ -304,6 +315,9 @@ class Styring:
                 grunn += f"; fasevakt ({fase:.0f} A)"
                 ut["fasevakt"] = True
         strom = min(maks, strom)
+        if forvarm:
+            strom = min(strom, sc.get("forvarm_strom", 10))
+            grunn = f"bilen forvarmer, lader med høyst {sc.get('forvarm_strom', 10)} A så varmen tas fra nettet; " + grunn
         if ferdig:  # bare et tak i tilfelle bilen trekker strøm (balansering, forvarming)
             ut.update(strom=max(sc["min_strom"], strom),
                       grunn=f"bilen ble full {lokal(ferdig['ts']):%d.%m. kl. %H:%M} ({ferdig['grunn']}); "
@@ -430,7 +444,7 @@ class Styring:
         siden_strom = naa_ts - self.sist_strom
         d = {"grunn": u["grunn"], "modus": modus}
 
-        if u["ferdig"] and (u["overstyring"] or {}).get("type") not in ("lad_naa", "pause"):
+        if u["ferdig"] and not u.get("forvarm") and (u["overstyring"] or {}).get("type") not in ("lad_naa", "pause"):
             # Bilen er full: la laderen være, men hold strømmen innenfor effektvakta hvis bilen trekker noe.
             if modus == 3 and satt is not None and u["strom"] < satt and (
                     u.get("fasevakt") or siden_strom >= self.sc["strom_ned_min"] * 60):

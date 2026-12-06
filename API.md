@@ -96,6 +96,7 @@ De viktigste feltene:
 | `plan.dogn_kwh` | Vanlig ladebehov per døgn (uten batteriprosent) |
 | `plan.timer[].plass_kwh` | Forventet plass til lading i timen, ut fra taket og husets vanlige forbruk |
 | `stopp_i_okt` | Stopp brukt i denne tilkoblingen |
+| `forvarm` | `true` når bilen forvarmer (i gang mens den står i laderen, fra OBD-modulen) utenom ladetimene. Da lades det med høyst `forvarm_strom` (10 A), så varmen tas fra nettet |
 | `ferdig` | `null`, eller `{ts, okt_kwh, grunn}` når bilen er registrert som full i denne tilkoblingen. Da lader ikke styringen mer før bilen kobles fra. `lad_naa`, `timer` eller `batteri` nullstiller den |
 | `advarsler[]` | F.eks. at Eco-modus er på i Zaptec |
 | `logg[]` | Siste beslutninger, nyeste først: `ts`, `handling`, `detaljer`, `utfort`, `feil` |

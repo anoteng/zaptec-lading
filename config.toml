@@ -118,6 +118,8 @@ volt = 230                 # bilen lader enfaset: effekt ≈ ampere × volt
 min_strom = 6
 maks_strom = 30
 trygg_strom = 10           # brukes når Pulse-data mangler
+forvarm_strom = 10         # når bilen forvarmer utenom ladetimene (sett av OBD-modulen): laderen gjenopptas med
+                           # så mye strøm, så varmen kommer mest fra nettet uten at batteriet lades noe særlig
 strom_opp_min = 15         # minst så lenge mellom økninger av strømmen (Zaptecs råd)
 strom_ned_min = 5          # minst så lenge mellom reduksjoner (unntatt fasevakt)
 pause_min = 10             # minst så lenge mellom pause og gjenoppta
