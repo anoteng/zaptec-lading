@@ -11,7 +11,7 @@
 # om bilen er i gang leses rett fra trafikken på bussen. Siste verdier beholdes til modulen mister strømmen.
 #
 #   Spørres (0x7E4)               hvert      Fra trafikken
-#   0x8334 batteriprosent         30 s       0x120 kilometerstand
+#   0x8334 batteriprosent         30 s       0x17D kilometerstand (byte 0–2 / 64)
 #   0x434F batteritemperatur      60 s       0x4C1 utetemperatur
 #   0x432D batterispenning        30 s       0x0C9 bilen er i gang (tenning / forvarming)
 #   0x4369/0x4368 ladestrøm/-spenning i bilen  30 s
@@ -69,7 +69,7 @@ globals:
   - id: sist_celler    # millis() ved siste fullstendige celleskann
     type: uint32_t
     initial_value: "0"
-  - id: km_raa         # fra ramme 0x120; 0 = ukjent
+  - id: km_raa         # fra ramme 0x17D; 0 = ukjent
     type: uint32_t
     initial_value: "0"
   - id: ute_raa        # fra ramme 0x4C1; 0 = ukjent
@@ -106,10 +106,10 @@ canbus:
               if (id(sist_trafikk) == 0 || naa - id(sist_trafikk) > 5000) id(vaaken_fra) = naa;
               id(sist_trafikk) = naa;
               id(antall_rammer)++;
-      - can_id: 0x120
+      - can_id: 0x17D        # Ampera-e (2018, EU): byte 0–2 = km × 64. OVMS bruker 0x120, som ikke finnes her.
         then:
           - lambda: |-
-              if (x.size() >= 4) id(km_raa) = ((uint32_t) x[0] << 24) | ((uint32_t) x[1] << 16) | (x[2] << 8) | x[3];
+              if (x.size() >= 3) id(km_raa) = ((uint32_t) x[0] << 16) | (x[1] << 8) | x[2];
       - can_id: 0x4C1
         then:
           - lambda: "if (x.size() >= 5) id(ute_raa) = x[4];"
