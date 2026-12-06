@@ -23,6 +23,8 @@ SJEKK_SEK = 30
 BORTE_SEK = 300   # så lenge uten svar før modulen regnes som borte (bilen er ute, eller modulen er uten strøm)
 LOGG_SEK = 120    # høyst én rad i bil_logg så ofte
 FERSK_SEK = 120   # en måling så ny betyr at bilen er våken: hent alt
+NY_MALING_SEK = 20  # modulen oppdaterer alderen hvert 10. s, så tidspunktet vi regner ut, vandrer litt;
+                    # nye målinger kommer hvert 30. s
 
 # Felt → sensornavn i modulen (bil/ampera-soc.yaml)
 SENSORER = {
@@ -51,8 +53,8 @@ def _kapasitet(a, b) -> float | None:
 def bruk_maling(db: DB, cfg: dict, prosent: float, ts: float) -> bool:
     """Legg målingen inn som batterianslag. Gammelt mål beholdes. Gir True hvis anslaget ble oppdatert."""
     an = db.hent(styring.ANSLAG) or {}
-    if an.get("kilde") == "bil" and ts <= an.get("satt", 0) + 1:
-        return False
+    if an.get("kilde") == "bil" and ts <= an.get("satt", 0) + NY_MALING_SEK:
+        return False  # samme måling som sist
     if an.get("satt", 0) > ts:
         return False  # prosenten er skrevet inn etter målingen
     r = db.en("SELECT kwh FROM time_lader WHERE time = ?", time_av(ts))
