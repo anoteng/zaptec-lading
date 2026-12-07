@@ -51,15 +51,18 @@ def lagre_trend(db: DB, data: list | dict, sone: str, fra: int, til: int) -> int
     top = data[0] if isinstance(data, list) and data else data
     if not isinstance(top, dict):
         return 0
+    # MELCloud byttet til store forbokstaver i feltnavnene (Datasets, Label, Data, X, Y) rundt 30.11.2026.
+    lc = lambda d: {str(k).lower(): v for k, v in d.items()} if isinstance(d, dict) else d
+    top = lc(top)
     tz = ZoneInfo(sone)
     serier = {}
-    for ds in top.get("datasets", []):
+    for ds in map(lc, top.get("datasets") or []):
         navn = str(ds.get("label", "")).rsplit(".", 1)[-1]
         felt = {"OUTDOOR_TEMPERATURE": "ute", "ROOM_TEMPERATURE": "inne", "SET_TEMPERATURE": "satt"}.get(navn)
         if not felt:
             continue
         pkt = []
-        for x in ds.get("data", []):
+        for x in map(lc, ds.get("data") or []):
             try:
                 t = dt.datetime.fromisoformat(str(x["x"])[:19]).replace(tzinfo=tz).timestamp()
                 pkt.append((t, float(x["y"])))
