@@ -66,8 +66,10 @@ Prioriteringene er, i rekkefølge:
 - Strømforbruket per time vises som egen del i diagrammet over de siste 48 timene. Det trekkes fra «huset ellers».
 - Innloggingen legges inn på websiden (se [Varmepumpe](#varmepumpe)).
 
-**Temperatur og forbruk** (krever varmepumpe i MELCloud Home)
-- Utetemperatur per time fra varmepumpas utedel, med historikk så langt MELCloud har den.
+**Temperatur og forbruk** (vedfyring krever varmepumpe i MELCloud Home)
+- Utetemperatur per time fra Open-Meteo når `LADING_VAER_POSISJON` er satt: beste anslag for timer som har vært,
+  og arkivet bakover til første forbruksdata. Ellers brukes varmepumpas utedel, som kan vise for varmt når pumpa
+  ikke går (særlig hvis den står skjermet).
 - Punktdiagram over døgnforbruk (uten elbil) mot utetemperatur. Dager med vedfyring vises for seg: de kjennes
   igjen på at det er minst 2 °C varmere inne enn pumpa er stilt på, mens det er kaldt ute.
 - Graddager per måned (basis 17 °C), så du ser om en dyr måned skyldes kulde.

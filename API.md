@@ -68,7 +68,7 @@ De viktigste feltene:
 | `priser[]` | Per time i dag og i morgen: `start`, `spot` (eks. mva), `energiledd`, `din_pris` (strøm + påslag − støtte + energiledd), `lavtariff` |
 | `timer[]` | Siste 48 timer: `hus` (kWh totalt), `lader` (kWh elbil), `kilde` |
 | `effektvarsel` | Vurdering av denne timen, eller `null` uten ferske data. Se under |
-| `timer[].ute`, `timer[].vp` | Utetemperatur (°C, fra varmepumpa) og varmepumpens kWh per time |
+| `timer[].ute`, `timer[].vp` | Utetemperatur (°C, fra Open-Meteo, ellers varmepumpas utedel) og varmepumpens kWh per time |
 | `timer[].bereder`, `timer[].basseng` | kWh per time fra Shelly-releene (`null` uten data). Del av `hus` |
 | `kilder` | Per datakilde (`tibber`, `zaptec`, `priser`, `elvia`): `sist_ok`, `feil` og `info` |
 | `styring` | Se under |
@@ -370,6 +370,7 @@ eller få strøm uten å være våken. Spør brukeren om prosenten bare når `bi
   den gjerne mer enn ønsket temperatur.
 - **Luftfukter/avfukter:** strømforbruket måles ikke. `historikk[][3]` (andel av timen apparatet var på) kan
   brukes til et grovt anslag. Apparatene må være på samme nett som serveren.
-- **Utetemperaturen** kommer fra varmepumpas utedel og finnes fra slutten av august 2026. Eldre måneder har
-  ikke graddager.
+- **Utetemperaturen** kommer fra Open-Meteo (analyse for timer som har vært, arkiv bakover til første
+  forbruksdata) når posisjonen er satt, ellers fra varmepumpas utedel. Utedelen står skjermet og viser for varmt
+  når pumpa ikke går, så `varmepumpe.ute` er ikke alltid riktig.
 - **Faste innstillinger:** modus, avreisetid og normalt antall timer settes i `.env` og krever omstart.
