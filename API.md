@@ -246,6 +246,17 @@ med lav temperatur om kvelden og et med vanlig temperatur om morgenen.
 `GET /api/varmepumpe/innlogging` sier om innlogging er lagt inn (`satt`, `bruker` maskert). En assistent skal
 ikke lagre eller endre innloggingen; det gjør brukeren på websiden.
 
+### `POST /api/varmepumpe/planlagt`: endringer på et bestemt tidspunkt
+
+For eksempel «utsett oppvarmingen til i morgen kl. 12» eller ferie. Tjenesten gjør endringen selv når tiden
+kommer (sjekker hvert minutt) og sender et push-varsel. Body:
+`{"ts": <epoch>, "program": {"handling": "aktiv", "aktiv": true}, "styr": {"temperatur": 20}}` (program og/eller
+styr; programmet tas først), eller `{"avlys": "<id>"}`. `styr` kan **ikke** slå pumpa av eller på.
+Planlagte endringer står i `/api/status` → `varmepumpe.planlagt[]` (`id`, `ts`, `tekst`).
+
+Utsette oppvarming: slå av ukeprogrammet nå (`/api/varmepumpe/program` med `aktiv: false`, bekreft med brukeren),
+og planlegg at det slås på igjen med ønsket temperatur. Ellers setter programmet temperaturen opp som vanlig.
+
 ### `POST /api/tuya`: luftfukter og luftavfukter
 
 Apparatene styres lokalt på hjemmenettet (Tuya-protokollen), uten sky. Status står i `/api/status` under

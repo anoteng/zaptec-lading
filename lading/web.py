@@ -152,6 +152,23 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
             return web.json_response({"feil": str(e)}, status=502)
         return web.json_response(ut)
 
+    async def api_vp_planlagt(req: web.Request):
+        """{"ts": epoch, "styr": {...}, "program": {"handling": "aktiv", "aktiv": true}} eller {"avlys": id}."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict):
+                raise ValueError("forventet et JSON-objekt")
+            if "avlys" in d:
+                if not varmepumpe.avlys(db, str(d["avlys"])):
+                    raise ValueError("fant ikke den planlagte endringen")
+            else:
+                varmepumpe.planlegg(db, d.get("ts"), d.get("styr"), d.get("program"), d.get("enhet"))
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        return web.json_response({"planlagt": varmepumpe.planlagte(db)})
+
     async def api_tuya_innlogging(_):
         try:
             ut = await tuya.sjekk_innlogging()
@@ -204,6 +221,7 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
     app.router.add_get("/api/varmepumpe/innlogging", api_vp_innlogging)
     app.router.add_post("/api/varmepumpe/innlogging", api_vp_innlogging_lagre)
     app.router.add_post("/api/varmepumpe", api_vp_styr)
+    app.router.add_post("/api/varmepumpe/planlagt", api_vp_planlagt)
     app.router.add_post("/api/varmepumpe/program", api_vp_program)
     app.router.add_get("/api/tuya/innlogging", api_tuya_innlogging)
     app.router.add_post("/api/tuya/innlogging", api_tuya_innlogging_start)

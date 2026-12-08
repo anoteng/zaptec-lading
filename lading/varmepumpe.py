@@ -27,7 +27,7 @@ import aiohttp
 from aiomelcloudhome import (ATAFanSpeed, ATAOperationMode, ATAVaneHorizontal, ATAVaneVertical, MELCloudHome,
                              MelCloudHomeAuthenticationError, MelCloudHomeError, UserContext)
 
-from . import config, klima
+from . import config, klima, varsel
 from .db import DB
 from .tid import dognstart, naa
 from .tilstand import Tilstand
@@ -51,6 +51,62 @@ DAGER = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "su
 PROG_MODUS = {"Heat": "heat", "Cool": "cool", "Automatic": "automatic", "Dry": "dry"}
 
 _aktiv: "Varmepumpe | None" = None
+PLANLAGT = "vp_planlagt"   # planlagte endringer: [{id, ts, styr?, program?, enhet?, forsok}]
+PLAN_MAKS_FORSOK = 5
+
+
+def planlagte(db: DB) -> list[dict]:
+    return sorted(db.hent(PLANLAGT) or [], key=lambda x: x["ts"])
+
+
+def planlegg(db: DB, ts: float, styr: dict | None = None, program: dict | None = None, enhet: str | None = None) -> dict:
+    """Legg inn en endring som skal gjøres på et bestemt tidspunkt (f.eks. utsatt oppvarming eller ferie).
+
+    `styr` som i POST /api/varmepumpe, men uten av/på (pumpa slås aldri av eller på automatisk), og `program`
+    som i POST /api/varmepumpe/program (bare handling «aktiv»). Begge kan være med; programmet tas først.
+    """
+    naa_ts = time.time()
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool) or not naa_ts - 60 <= ts <= naa_ts + 90 * 86400:
+        raise ValueError("ts må være et tidspunkt (epoch) innen 90 dager")
+    if not styr and not program:
+        raise ValueError("oppgi styr og/eller program")
+    if styr is not None:
+        if not isinstance(styr, dict) or "paa" in styr:
+            raise ValueError("styr kan ikke slå pumpa av eller på; bare temperatur, modus, vifte og lameller")
+        if _aktiv and _aktiv.enheter:
+            e = _aktiv.enheter.get(enhet) if enhet else next(iter(_aktiv.enheter.values()))
+            if e is None:
+                raise ValueError(f"ukjent enhet {enhet!r}")
+            valider(e, styr)
+    if program is not None and (not isinstance(program, dict) or program.get("handling") != "aktiv"
+                                or not isinstance(program.get("aktiv"), bool)):
+        raise ValueError('program må være {"handling": "aktiv", "aktiv": true/false}')
+    p = {"id": uuid.uuid4().hex[:8], "ts": float(ts), "styr": styr, "program": program, "enhet": enhet, "forsok": 0}
+    db.lagre(PLANLAGT, planlagte(db) + [p])
+    if _aktiv:
+        _aktiv._publiser()
+    log.info("varmepumpe: planla %s", p)
+    return p
+
+
+def avlys(db: DB, pid: str) -> bool:
+    liste = planlagte(db)
+    ny = [p for p in liste if p["id"] != pid]
+    db.lagre(PLANLAGT, ny)
+    if _aktiv:
+        _aktiv._publiser()
+    return len(ny) < len(liste)
+
+
+def _beskriv(p: dict) -> str:
+    deler = []
+    if p.get("program"):
+        deler.append("programmet " + ("på" if p["program"]["aktiv"] else "av"))
+    s = p.get("styr") or {}
+    if "temperatur" in s:
+        deler.append(f"{s['temperatur']:g} °C".replace(".", ","))
+    deler += [f"{k} {v}" for k, v in s.items() if k != "temperatur"]
+    return ", ".join(deler)
 
 
 def maskert(epost: str | None) -> str | None:
@@ -289,7 +345,8 @@ class Varmepumpe:
 
     def _publiser(self):
         self.tilstand.varmepumpe = {"ts": time.time(), "enheter": [_offentlig(e) for e in self.enheter.values()], "ute": self.ute,
-                                    "energi": self._energi_siste()}
+                                    "energi": self._energi_siste(),
+                                    "planlagt": [{**p, "tekst": _beskriv(p)} for p in planlagte(self.db)]}
 
     def _energi_siste(self) -> dict:
         idag = dognstart(naa().date())
@@ -320,12 +377,35 @@ class Varmepumpe:
             await self._hent_energi(m)
             self.sist_energi = time.time()
         if self.enheter:
+            await self._utfor_planlagte()
             await self._hent_klima(m)
             await self._hent_energi_historikk(m)
         self._publiser()
         e = next(iter(self.enheter.values()), None)
         self.kilde.ok(f"{e['navn']}: {'på' if e['paa'] else 'av'}, rom {str(e['rom']).replace('.', ',')} °C" if e and e["rom"] is not None
                       else f"{len(self.enheter)} enheter")
+
+    async def _utfor_planlagte(self):
+        """Gjør planlagte endringer som har forfalt. Feiler en, prøves den igjen neste runde (høyst PLAN_MAKS_FORSOK)."""
+        for p in planlagte(self.db):
+            if p["ts"] > time.time():
+                break
+            self.db.lagre(PLANLAGT, [x for x in planlagte(self.db) if x["id"] != p["id"]])  # før utføring: program() kaller oppdater()
+            try:
+                if p.get("program"):
+                    await self.program(p.get("enhet"), dict(p["program"]))
+                if p.get("styr"):
+                    await self.styr(p.get("enhet"), dict(p["styr"]))
+                log.info("varmepumpe: planlagt endring utført: %s", _beskriv(p))
+                await varsel.send("Varmepumpe: planlagt endring utført", _beskriv(p).capitalize() + ".", "low", "thermometer")
+            except Exception as e:
+                p["forsok"] = p.get("forsok", 0) + 1
+                log.warning("varmepumpe: planlagt endring feilet (%d): %s", p["forsok"], e)
+                if p["forsok"] < PLAN_MAKS_FORSOK:
+                    self.db.lagre(PLANLAGT, planlagte(self.db) + [p])
+                else:
+                    await varsel.send("Varmepumpe: planlagt endring feilet",
+                                      f"{_beskriv(p).capitalize()} ble ikke gjort: {e}", "high", "warning")
 
     async def _trend(self, m: MELCloudHome, uid: str, fra: int, til: int) -> int:
         """Hent temperaturkurvene (ute, inne, ønsket) for [fra, til) og lagre timesnitt."""

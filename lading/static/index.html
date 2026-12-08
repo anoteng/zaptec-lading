@@ -931,7 +931,8 @@ function tegnVarmepumpe(v) {
       : `viften går på ${esc(VP_VIFTE[e.faktisk_vifte] || e.faktisk_vifte)}`) : "",
     ev.energimaaler ? `strøm i dag ${nf(en.idag_kwh || 0, 1)} kWh` : "",
     e.feil ? `<span class="err">Feil på varmepumpen${e.feilkode ? ` (kode ${esc(e.feilkode)})` : ""}</span>` : ""]
-    .filter(Boolean).join(" · ");
+    .filter(Boolean).join(" · ") +
+    (v.planlagt || []).map(p => `<br>Planlagt ${esc(klokke(p.ts))}: ${esc(p.tekst)}`).join("");
   $("vp-paa").textContent = e.paa ? "Slå av" : "Slå på";
   $("vp-paa").classList.toggle("valgt", !!e.paa);
   const mod = ev.moduser.map(m => `<button type="button" data-modus="${m}" class="${e.modus === m ? "valgt" : ""}">${esc(VP_MODUS[m] || m)}</button>`).join("");
