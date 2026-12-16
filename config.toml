@@ -77,6 +77,23 @@ trinn = [
   { til = inf, kr = 6800 },
 ]
 
+[[tariff.perioder]]
+fra = "2027-01-01"         # elvia.no: «Ny pris for privatkunder fra 1. januar 2027»
+energiledd_dag = 0.5150
+energiledd_natt = 0.3470
+trinn = [                  # trinn 6–10 er ikke på Elvias side (egen PDF); 2026-satsene står inntil videre
+  { til = 2,   kr = 175 },
+  { til = 5,   kr = 290 },
+  { til = 10,  kr = 480 },
+  { til = 15,  kr = 670 },
+  { til = 20,  kr = 865 },
+  { til = 25,  kr = 925 },
+  { til = 50,  kr = 1760 },
+  { til = 75,  kr = 2600 },
+  { til = 100, kr = 3440 },
+  { til = inf, kr = 6800 },
+]
+
 # Strømregning. Kraften koster spot + mva + påslag; staten justerer via nettleien med Norgespris
 # (fast pris, staten dekker eller krever differansen) eller strømstønad (dekker en andel over en terskel).
 [regning]
