@@ -25,6 +25,9 @@
 # Første gang flashes den over USB-C, f.eks. på https://web.esphome.io, der WiFi også settes opp.
 # Senere oppdateringer går over WiFi:  esphome upload ampera-soc.yaml --device <adresse>
 
+substitutions:
+  hjem_ssid: !secret wifi_hjem_ssid
+
 esphome:
   name: ampera-soc
   friendly_name: Ampera-e batteri
@@ -39,6 +42,14 @@ logger:
 
 wifi:
   power_save_mode: light
+  # Hjemmenettet først; ellers mobilens hotspot (da sender modulen data selv, se http_request under).
+  networks:
+    - ssid: !secret wifi_hjem_ssid
+      password: !secret wifi_hjem_passord
+      priority: 10
+    - ssid: !secret wifi_mobil_ssid
+      password: !secret wifi_mobil_passord
+      priority: 1
   # Uten kjent nett (eller hvis det ikke finnes) lager den et eget nett for oppsett.
   ap:
     ssid: Ampera-SoC oppsett
@@ -50,6 +61,10 @@ improv_serial:   # WiFi-oppsett over USB fra web.esphome.io
 ota:
   - platform: esphome
     password: !secret ota_passord
+
+http_request:
+  timeout: 10s
+  verify_ssl: true
 
 # Bare lesing: ingen knapper eller brytere, så siden kan ikke endre noe.
 web_server:
@@ -174,6 +189,41 @@ canbus:
               for (int i = 0; i < 96; i++) celler[i] = 0;
 
 interval:
+  # Borte fra hjemmenettet (f.eks. på mobilens hotspot) kan ikke serveren nå modulen, så da sender den selv:
+  # hvert 30. sekund mens bilen er våken, til tjenesten via Cloudflare-tunnelen, med token.
+  - interval: 30s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              if (!wifi::global_wifi_component->is_connected() || id(sist_soc) == 0 || id(sist_trafikk) == 0 ||
+                  millis() - id(sist_trafikk) > 60000) return false;
+              char buf[wifi::SSID_BUFFER_SIZE];
+              return std::string(wifi::global_wifi_component->wifi_ssid_to(buf)) != "${hjem_ssid}";
+          then:
+            - http_request.post:
+                url: !secret bil_push_url   # https://<din adresse>/api/bil/push
+                request_headers:
+                  Authorization: !secret bil_auth
+                  Content-Type: application/json
+                json: |-
+                  auto sett = [&](const char *k, float v) { if (!std::isnan(v)) root[k] = v; };
+                  sett("prosent", id(batteri).state);
+                  root["soc_alder"] = (millis() - id(sist_soc)) / 1000.0f;
+                  sett("batteritemp", id(batteritemp).state);
+                  sett("hv_v", id(hv_spenning).state);
+                  sett("lade_a", id(ladestrom).state);
+                  sett("lade_v", id(ladespenning).state);
+                  sett("kapasitet_a", id(kapasitet).state);
+                  sett("kapasitet_b", id(kapasitet_2019).state);
+                  sett("celle_min", id(celle_min).state);
+                  sett("celle_maks", id(celle_maks).state);
+                  sett("celle_snitt", id(celle_snitt).state);
+                  if (id(sist_celler) != 0) root["celler_alder"] = (millis() - id(sist_celler)) / 1000.0f;
+                  root["km_kjort"] = id(km_kjort);
+                  root["fart"] = (id(sist_fart_ms) != 0 && millis() - id(sist_fart_ms) < 5000) ? id(fart_kmh) : 0.0f;
+                  if (id(ute_raa) != 0) root["utetemp"] = id(ute_raa) / 2.0f - 40;
+                  if (id(i_gang_raa) != 255) root["i_gang"] = id(i_gang_raa);
   # Én forespørsel om gangen, høyst fire i sekundet, og bare når bussen er våken (og har vært det i 3 s).
   - interval: 250ms
     then:
