@@ -11,7 +11,7 @@
 # om bilen er i gang leses rett fra trafikken på bussen. Siste verdier beholdes til modulen mister strømmen.
 #
 #   Spørres (0x7E4)               hvert      Fra trafikken
-#   0x8334 batteriprosent         30 s       0x120 kilometerstand (/ 64, trolig bare under kjøring)
+#   0x8334 batteriprosent         30 s       0x3E9 fart → kjørt avstand (Km kjort, lagres i flash)
 #   0x434F batteritemperatur      60 s       0x4C1 utetemperatur
 #   0x432D batterispenning        30 s       0x0C9 bilen er i gang (tenning / forvarming)
 #   0x4369/0x4368 ladestrøm/-spenning i bilen  30 s
@@ -69,8 +69,15 @@ globals:
   - id: sist_celler    # millis() ved siste fullstendige celleskann
     type: uint32_t
     initial_value: "0"
-  - id: km_raa         # fra ramme 0x120; 0 = ukjent
+  - id: km_kjort       # kjørt avstand summert fra farten (ramme 0x3E9); lagres i flash, overlever omstart
+    type: float
+    restore_value: true
+    initial_value: "0"
+  - id: sist_fart_ms
     type: uint32_t
+    initial_value: "0"
+  - id: fart_kmh
+    type: float
     initial_value: "0"
   - id: ute_raa        # fra ramme 0x4C1; 0 = ukjent
     type: uint8_t
@@ -106,10 +113,18 @@ canbus:
               if (id(sist_trafikk) == 0 || naa - id(sist_trafikk) > 5000) id(vaaken_fra) = naa;
               id(sist_trafikk) = naa;
               id(antall_rammer)++;
-      - can_id: 0x120        # km × 64 (OVMS). Ikke sendt under forvarming, trolig bare når bilen kjører.
-        then:
+      - can_id: 0x3E9        # fart: byte 0–1 / 100 = mph (OVMS). Ampera-e sender ikke kilometerstanden på bussen,
+        then:                # så avstanden summeres her; tjenesten kalibrerer mot telleren i bilen.
           - lambda: |-
-              if (x.size() >= 4) id(km_raa) = ((uint32_t) x[0] << 24) | ((uint32_t) x[1] << 16) | (x[2] << 8) | x[3];
+              if (x.size() < 2) return;
+              float kmh = ((x[0] << 8) | x[1]) / 100.0f * 1.609344f;
+              uint32_t naa = millis();
+              if (id(sist_fart_ms) != 0) {
+                float dt = (naa - id(sist_fart_ms)) / 1000.0f;
+                if (dt > 0 && dt < 2.0f && kmh < 250) id(km_kjort) += kmh * dt / 3600.0f;
+              }
+              id(sist_fart_ms) = naa;
+              id(fart_kmh) = kmh;
       - can_id: 0x4C1
         then:
           - lambda: "if (x.size() >= 5) id(ute_raa) = x[4];"
@@ -274,13 +289,19 @@ sensor:
       if (id(sist_celler) == 0) return NAN;
       return (millis() - id(sist_celler)) / 1000.0f;
   - platform: template
-    name: Km
+    name: Km kjort
     unit_of_measurement: km
-    accuracy_decimals: 1
+    accuracy_decimals: 2
+    update_interval: 10s
+    lambda: "return id(km_kjort);"
+  - platform: template
+    name: Fart
+    unit_of_measurement: km/h
+    accuracy_decimals: 0
     update_interval: 10s
     lambda: |-
-      if (id(km_raa) == 0) return NAN;
-      return id(km_raa) / 64.0f;
+      if (id(sist_fart_ms) == 0 || millis() - id(sist_fart_ms) > 5000) return 0;
+      return id(fart_kmh);
   - platform: template
     name: Utetemp
     unit_of_measurement: °C

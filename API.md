@@ -315,7 +315,7 @@ er den mer enn et par minutter gammel, sover bilen (eller er borte), og verdiene
 | Felt | Betyr |
 |---|---|
 | `prosent` | Batteriprosent (bilens egen, samme som OVMS bruker) |
-| `km` | Kilometerstand |
+| `km` | Kilometerstand: siste kalibrering (`POST /api/bil/km`) pluss avstanden modulen har summert fra farten. Ampera-e sender ikke telleren på bussen, så den kan drive litt; kalibrer av og til |
 | `batteritemp`, `utetemp` | °C |
 | `hv_v` | Batterispenning |
 | `lade_a`, `lade_v` | Strøm og spenning inn i bilens lader (AC); effekt ≈ `lade_a × lade_v` |
@@ -323,6 +323,8 @@ er den mer enn et par minutter gammel, sover bilen (eller er borte), og verdiene
 | `celle_min`, `celle_maks`, `celle_snitt`, `celler_ts` | Cellespenninger (V) fra siste skann av 96 celler, og når |
 | `i_gang` | Bilen er i gang (kjører eller forvarmer); `null` = ukjent |
 | `fra_logg` | `true` når verdiene er hentet fra databasen etter en omstart, før modulen har målt på nytt |
+
+`POST /api/bil/km` med `{"km": 35800}`: kilometerstanden bilen viser nå. Brukes når brukeren oppgir den.
 
 `/api/regning` → `elbil.forbruk.maaneder[]`: `{maaned, km, kwh, kwh_per_100km}` (kWh fra laderen, med ladetap;
 `kwh_per_100km` er `null` under 20 km).

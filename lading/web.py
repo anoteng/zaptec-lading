@@ -169,6 +169,17 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
             return web.json_response({"feil": str(e)}, status=400)
         return web.json_response({"planlagt": varmepumpe.planlagte(db)})
 
+    async def api_bil_km(req: web.Request):
+        """{"km": N}: kilometerstanden bilen viser nå (kalibrerer den kjørte avstanden fra OBD-modulen)."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            ut = bil.kalibrer(db, d.get("km") if isinstance(d, dict) else None)
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        return web.json_response(ut)
+
     async def api_tuya_innlogging(_):
         try:
             ut = await tuya.sjekk_innlogging()
@@ -222,6 +233,7 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
     app.router.add_post("/api/varmepumpe/innlogging", api_vp_innlogging_lagre)
     app.router.add_post("/api/varmepumpe", api_vp_styr)
     app.router.add_post("/api/varmepumpe/planlagt", api_vp_planlagt)
+    app.router.add_post("/api/bil/km", api_bil_km)
     app.router.add_post("/api/varmepumpe/program", api_vp_program)
     app.router.add_get("/api/tuya/innlogging", api_tuya_innlogging)
     app.router.add_post("/api/tuya/innlogging", api_tuya_innlogging_start)

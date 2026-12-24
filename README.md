@@ -411,7 +411,8 @@ slår seg av, pauses laderen igjen. Manuell pause gjelder likevel.
 
 Modulen henter også batteritemperatur, batterispenning, kapasitet (Ah), ladestrøm og -spenning i bilen, og de
 96 cellespenningene (hver halvtime når bilen er våken, men ikke i gang). Kilometerstand, utetemperatur og om bilen
-er i gang leses rett fra trafikken på bussen. Verdiene lagres i `bil_logg` (høyst hvert 2. minutt) og vises på
+er i gang leses rett fra trafikken på bussen. Ampera-e sender ikke kilometertelleren på bussen, så modulen summerer
+kjørt avstand fra farten, og tjenesten kalibreres mot telleren i bilen (`POST /api/bil/km`). Verdiene lagres i `bil_logg` (høyst hvert 2. minutt) og vises på
 kortet «Bilen». Med kilometerstanden regnes forbruk per måned i kWh per 100 km (fra stikkontakten, med ladetap)
 og kr per km.
 

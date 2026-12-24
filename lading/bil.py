@@ -30,7 +30,8 @@ NY_MALING_SEK = 20  # modulen oppdaterer alderen hvert 10. s, så tidspunktet vi
 SENSORER = {
     "batteritemp": "Batteritemp", "hv_v": "HV spenning", "lade_a": "Ladestrom", "lade_v": "Ladespenning",
     "kapasitet_a": "Kapasitet", "kapasitet_b": "Kapasitet 2019", "celle_min": "Celle min", "celle_maks": "Celle maks",
-    "celle_snitt": "Celle snitt", "celler_alder": "Celler alder", "km": "Km", "utetemp": "Utetemp", "i_gang": "I gang",
+    "celle_snitt": "Celle snitt", "celler_alder": "Celler alder", "km_kjort": "Km kjort", "utetemp": "Utetemp",
+    "i_gang": "I gang",
 }
 LOGG_FELT = ("soc", "km", "batteritemp", "utetemp", "hv_v", "lade_a", "lade_v", "kapasitet", "celle_min",
              "celle_maks", "celle_snitt", "i_gang")
@@ -40,6 +41,37 @@ async def _les(http: aiohttp.ClientSession, adresse: str, navn: str):
     async with http.get(f"{adresse}/sensor/{navn.replace(' ', '%20')}", timeout=aiohttp.ClientTimeout(total=8)) as r:
         r.raise_for_status()
         return (await r.json(content_type=None)).get("value")
+
+
+KM = "bil_km"  # kalibrering av kilometerstanden: {km, teller, ts}; km nå = km + (teller nå − teller)
+
+
+def kalibrer(db: DB, km: float, teller: float | None = None) -> dict:
+    """Sett kilometerstanden bilen viser nå. Modulen summerer bare kjørt avstand fra farten (Ampera-e sender ikke
+    kilometerstanden på bussen), så den må kalibreres mot telleren i bilen."""
+    if isinstance(km, bool) or not isinstance(km, (int, float)) or not 0 <= km < 2_000_000:
+        raise ValueError("km må være et tall")
+    k = db.hent(KM) or {}
+    t = teller if teller is not None else k.get("sist_teller", 0.0)
+    ny = {"km": float(km), "teller": float(t), "ts": time.time(), "sist_teller": float(t)}
+    db.lagre(KM, ny)
+    log.info("kilometerstand kalibrert: %.0f km (teller %.2f)", km, t)
+    return ny
+
+
+def _km(db: DB, teller) -> float | None:
+    """Kilometerstand fra den kjørte avstanden i modulen. Er telleren nullstilt (modulen byttet/tømt), fortsettes det
+    fra siste kjente stand."""
+    k = db.hent(KM)
+    if not k or teller is None:
+        return None
+    teller = float(teller)
+    if teller < k.get("sist_teller", k["teller"]) - 1:
+        k = {**k, "km": k["km"] + k.get("sist_teller", k["teller"]) - k["teller"], "teller": teller}
+        log.warning("telleren i bilmodulen er nullstilt; fortsetter fra %.0f km", k["km"])
+    k["sist_teller"] = teller
+    db.lagre(KM, k)
+    return round(k["km"] + teller - k["teller"], 1)
 
 
 def _kapasitet(a, b) -> float | None:
@@ -131,6 +163,8 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSessio
                     b["kapasitet"] = _kapasitet(v["kapasitet_a"], v["kapasitet_b"])
                     b["celler_ts"] = naa - v["celler_alder"] if v["celler_alder"] is not None else None
                     b["i_gang"] = None if v["i_gang"] is None else bool(v["i_gang"])
+                    b["km"] = _km(db, v.pop("km_kjort", None))
+                    b.pop("km_kjort", None)
                     alt_hentet = True
                     _logg(db, b)
                 tilstand.bil = b
