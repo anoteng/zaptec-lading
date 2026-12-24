@@ -324,6 +324,8 @@ er den mer enn et par minutter gammel, sover bilen (eller er borte), og verdiene
 | `i_gang` | Bilen er i gang (kjører eller forvarmer); `null` = ukjent |
 | `fra_logg` | `true` når verdiene er hentet fra databasen etter en omstart, før modulen har målt på nytt |
 
+`POST /api/bil/push`: brukes av modulen selv (token i `Authorization: Bearer`), ikke av assistenter.
+
 `POST /api/bil/km` med `{"km": 35800}`: kilometerstanden bilen viser nå. Brukes når brukeren oppgir den.
 
 `/api/regning` → `elbil.forbruk.maaneder[]`: `{maaned, km, kwh, kwh_per_100km}` (kWh fra laderen, med ladetap;

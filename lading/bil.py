@@ -130,6 +130,35 @@ def forbruk(db: DB, cfg: dict) -> dict:
     return {"fra": rader[0]["ts"], "km_naa": round(rader[-1]["km"], 1), "maaneder": ut}
 
 
+def behandle(db: DB, cfg: dict, tilstand: Tilstand, prosent, alder, v: dict | None, naa: float, via: str) -> bool:
+    """Ta imot verdier fra modulen, enten hentet herfra eller sendt av modulen selv (POST /api/bil/push).
+
+    `v` er de andre sensorene (nøklene i SENSORER), eller None når bare batteriprosenten er hentet.
+    Gir False når modulen ikke har fått batteriprosent ennå.
+    """
+    kilde = tilstand.kilder["bil"]
+    if prosent is None or alder is None:
+        kilde.ok("modulen er på, men har ikke fått batteriprosent ennå (bilen har ikke vært våken)")
+        return False
+    ts = naa - float(alder)
+    b = {**(tilstand.bil or {}), "prosent": round(float(prosent), 1), "ts": ts, "mottatt": naa, "via": via}
+    b.pop("fra_logg", None)
+    if v is not None:
+        v = {k: v.get(k) for k in (*SENSORER, "fart")}
+        b.update({k: (round(x, 3) if isinstance(x, float) else x) for k, x in v.items()
+                  if k not in ("kapasitet_a", "kapasitet_b", "celler_alder", "km_kjort")})
+        b["kapasitet"] = _kapasitet(v["kapasitet_a"], v["kapasitet_b"])
+        b["celler_ts"] = naa - v["celler_alder"] if v["celler_alder"] is not None else None
+        b["i_gang"] = None if v["i_gang"] is None else bool(v["i_gang"])
+        b["km"] = _km(db, v["km_kjort"])
+        _logg(db, b)
+    tilstand.bil = b
+    if bruk_maling(db, cfg, float(prosent), ts):
+        tilstand.styr_naa.set()
+    kilde.ok(f"{float(prosent):.0f} %, målt for {_varighet(alder)} siden" + (" (sendt fra bilen)" if via == "push" else ""))
+    return True
+
+
 async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSession):
     kilde = tilstand.kilder["bil"]
     adresse = cfg["bil"]["adresse"].strip().rstrip("/")
@@ -150,27 +179,12 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSessio
             prosent = await _les(http, adresse, "Batteri")
             alder = await _les(http, adresse, "SoC alder")
             sist_svar = naa
-            if prosent is None or alder is None:
-                kilde.ok("modulen er på, men har ikke fått batteriprosent ennå (bilen har ikke vært våken)")
-            else:
-                ts = naa - float(alder)
-                b = {**(tilstand.bil or {}), "prosent": round(float(prosent), 1), "ts": ts, "mottatt": naa}
-                if float(alder) < FERSK_SEK or not alt_hentet:
-                    verdier = await asyncio.gather(*(_les(http, adresse, n) for n in SENSORER.values()))
-                    v = dict(zip(SENSORER, verdier))
-                    b.update({k: (round(x, 3) if isinstance(x, float) else x) for k, x in v.items()
-                              if k not in ("kapasitet_a", "kapasitet_b", "celler_alder")})
-                    b["kapasitet"] = _kapasitet(v["kapasitet_a"], v["kapasitet_b"])
-                    b["celler_ts"] = naa - v["celler_alder"] if v["celler_alder"] is not None else None
-                    b["i_gang"] = None if v["i_gang"] is None else bool(v["i_gang"])
-                    b["km"] = _km(db, v.pop("km_kjort", None))
-                    b.pop("km_kjort", None)
-                    alt_hentet = True
-                    _logg(db, b)
-                tilstand.bil = b
-                if bruk_maling(db, cfg, float(prosent), ts):
-                    tilstand.styr_naa.set()
-                kilde.ok(f"{float(prosent):.0f} %, målt for {_varighet(alder)} siden")
+            v = None
+            if prosent is not None and alder is not None and (float(alder) < FERSK_SEK or not alt_hentet):
+                verdier = await asyncio.gather(*(_les(http, adresse, n) for n in SENSORER.values()))
+                v = dict(zip(SENSORER, verdier))
+                alt_hentet = True
+            behandle(db, cfg, tilstand, prosent, alder, v, naa, "lokalt")
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -178,8 +192,10 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSessio
             if sist_svar is not None and naa - sist_svar < BORTE_SEK:
                 kilde.feilet(e)
             else:
+                b = tilstand.bil or {}
                 kilde.feil = None
-                kilde.info = "modulen svarer ikke (bilen er borte, eller modulen er uten strøm)"
+                if not (b.get("via") == "push" and naa - b.get("mottatt", 0) < BORTE_SEK):
+                    kilde.info = "modulen svarer ikke (bilen er borte, eller modulen er uten strøm)"
         await asyncio.sleep(SJEKK_SEK)
 
 

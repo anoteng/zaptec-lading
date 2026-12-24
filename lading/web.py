@@ -1,5 +1,7 @@
 """Webgrensesnitt: statusside, JSON-API og overstyring av ladingen."""
+import hmac
 import logging
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -169,6 +171,24 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
             return web.json_response({"feil": str(e)}, status=400)
         return web.json_response({"planlagt": varmepumpe.planlagte(db)})
 
+    async def api_bil_push(req: web.Request):
+        """Data som OBD-modulen sender selv når den er på et annet nett enn hjemme (f.eks. mobilens hotspot).
+        Krever Authorization: Bearer <BIL_TOKEN>. Body: {"prosent", "soc_alder", og sensorene i bil.SENSORER}."""
+        token = cfg["hemmelig"].get("BIL_TOKEN", "")
+        gitt = req.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        if not token or not hmac.compare_digest(gitt.encode(), token.encode()):
+            return web.json_response({"feil": "ugyldig token"}, status=401)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict):
+                raise ValueError("forventet et JSON-objekt")
+            tall = lambda x: None if x is None or isinstance(x, bool) else float(x)
+            v = {k: tall(d.get(k)) for k in (*bil.SENSORER, "fart")}
+            ok = bil.behandle(db, cfg, tilstand, tall(d.get("prosent")), tall(d.get("soc_alder")), v, time.time(), "push")
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        return web.json_response({"ok": ok})
+
     async def api_bil_km(req: web.Request):
         """{"km": N}: kilometerstanden bilen viser nå (kalibrerer den kjørte avstanden fra OBD-modulen)."""
         if not ikke_csrf(req):
@@ -234,6 +254,7 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
     app.router.add_post("/api/varmepumpe", api_vp_styr)
     app.router.add_post("/api/varmepumpe/planlagt", api_vp_planlagt)
     app.router.add_post("/api/bil/km", api_bil_km)
+    app.router.add_post("/api/bil/push", api_bil_push)
     app.router.add_post("/api/varmepumpe/program", api_vp_program)
     app.router.add_get("/api/tuya/innlogging", api_tuya_innlogging)
     app.router.add_post("/api/tuya/innlogging", api_tuya_innlogging_start)
