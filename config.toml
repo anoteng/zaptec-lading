@@ -166,6 +166,13 @@ adresse = ""               # varmtvannsbereder, f.eks. 192.168.1.50; tom = av
 [basseng]
 adresse = ""               # basseng/spa eller annen utekontakt som skal stå på; tom = av
 
+# Ventilasjonsvifte med varmegjenvinning: Flexit Roomie Dual WiFi V2 (= Blauberg Vento Expert V.2), lest lokalt
+# over UDP 4000. Ved master/slave: bare masteren. id = 16 tegn under frontpanelet (står også i svaret på et søk).
+# Passordet er 1111 fra fabrikk; et annet settes som VIFTE_PASSORD i .env. Bare avlesing, varsler og råd.
+[vifte]
+adresse = ""               # f.eks. 192.168.1.70; tom = av
+id = ""
+
 # Batteriprosent fra bilen: OBD2-modul med ESPHome (se bil/ampera-soc.yaml, Opel Ampera-e / Chevrolet Bolt EV).
 # Hver måling legges inn som batteriprosent i styringen. Gi modulen fast IP i ruteren.
 [bil]

@@ -382,6 +382,22 @@ hvis et rele går av eller en Shelly ikke har svart på 10 minutter, siden appar
 3. Sett `LADING_BEREDER_ADRESSE` / `LADING_BASSENG_ADRESSE` og `SHELLY_PASSORD` (brukeren er `admin`, samme passord
    på alle) i `.env`, og start tjenesten på nytt.
 
+## Ventilasjonsvifte (Flexit Roomie / Blauberg Vento)
+
+Flexit Roomie Dual WiFi V2 er en Blauberg Vento Expert V.2 med annet merke, og kan leses lokalt over UDP (port 4000,
+samme protokoll som Home Assistant-integrasjonene bruker). Ved master/slave er bare masteren på nettet. Tjenesten
+leser status hvert minutt: modus (varmegjenvinning, ventilasjon, tilluft), styrke, viftens fuktsensor, turtall,
+alarm og filterbytte. Den lagrer timesnitt (`time_vifte`) og **styrer ikke viften**, men varsler hvis den slås av,
+stopper, gir alarm, ikke svarer på 10 minutter eller trenger filterbytte.
+
+Kortet gir også råd om drift for å holde fukten nede. Det sammenligner absolutt fuktighet inne (avfukteren i samme
+rom, eller viftens sensor) med uteluften (Open-Meteo): tørr uteluft betyr at ventilasjon tørker, fuktig og mild
+uteluft at avfukteren bør ta jobben.
+
+1. Koble viften til wifi i Flexit Fans-appen og gi den fast IP i ruteren.
+2. Sett `LADING_VIFTE_ADRESSE` og `LADING_VIFTE_ID` (16 tegn under frontpanelet) i `.env`. Passordet er 1111 fra
+   fabrikk (`VIFTE_PASSORD` hvis det er endret). Appen kan ikke endre det, så viften bør stå på et nett du stoler på.
+
 ## Batteriprosent fra bilen (OBD2)
 
 Med en OBD2-modul i bilen leses batteriprosenten automatisk, og planen lader til målet (standard 80 %) før avreise
@@ -513,6 +529,7 @@ lading/
   tuya.py       luftfukter og avfukter lokalt (Tuya/Smart Life)
   shelly.py     bereder og basseng bak Shelly-releer (bare avlesing og varsel)
   bil.py        batteriprosent fra OBD2-modulen i bilen (bil/ampera-soc.yaml, ESPHome)
+  vifte.py      ventilasjonsvifte (Flexit Roomie / Blauberg Vento) lokalt over UDP, varsler og fuktråd
   klima.py      utetemperatur, vedfyring, graddager, temperaturmodell og værvarsel
   varsel.py     push-varsler via ntfy (python -m lading.varsel sender et testvarsel)
   avtale.py     strømavtale og støtteordning

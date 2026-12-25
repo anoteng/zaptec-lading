@@ -3,7 +3,7 @@ import datetime as dt
 import math
 import time
 
-from . import klima, shelly, tariff, tuya
+from . import klima, shelly, tariff, tuya, vifte
 from .avtale import kwh_pris, ordning
 from .db import DB
 from .tid import dognstart, lokal, maanedstart, naa, time_av
@@ -154,6 +154,7 @@ def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
         "timer": timer,
         "varmepumpe": tilstand.varmepumpe,
         "bil": tilstand.bil,
+        "vifte": {**tilstand.vifte, "historikk": vifte.historikk(db, time_av(ts) + 3600)} if tilstand.vifte else None,
         "tuya": {**tilstand.tuya, "historikk": tuya.historikk(db, time_av(ts) + 3600)} if tilstand.tuya else None,
         **{t.navn: {**getattr(tilstand, t.navn), "historikk": shelly.historikk(db, t.navn, time_av(ts) + 3600)}
            if getattr(tilstand, t.navn) else None for t in shelly.TYPER},

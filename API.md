@@ -307,6 +307,14 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 | `ts` | Tidspunkt for siste avlesing |
 | `historikk` | Siste 48 timer: `[[time, kWh, minutter i gang], …]` |
 
+### Ventilasjonsviften (bare lesing)
+
+`/api/status` → `vifte`: `null`, eller `{paa, modus ("varmegjenvinning"/"ventilasjon"/"tilluft"), hastighet
+("lav"/"middels"/"høy"/"manuell"), boost, fukt (viftens sensor, %), fukt_auto, fukt_grense, rpm [vifte 1, vifte 2],
+alarm, bytt_filter, stoppet, rom {temp, fukt, kilde} (avfukteren i samme rom), ute {temp, rf} (Open-Meteo),
+raad {modus, hastighet, grunn, grunnlag, ah_inne, ah_ute}, historikk [[time, fukt, fukt_rom, hastighet, i_gang]]}`.
+Viften kan ikke styres via API-et. `raad` er bare et forslag basert på absolutt fuktighet inne og ute.
+
 ### Batteriprosent fra bilen (bare lesing)
 
 `/api/status` → `bil`: `null`, eller siste verdier fra OBD-modulen i bilen. `ts` er når batteriprosenten ble målt;

@@ -334,6 +334,7 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
     <div class="card"><h2>Lader</h2><div id="lader-detaljer"></div></div>
     <div class="card" id="kort-bil" hidden><h2>Bilen</h2><div id="bil"></div></div>
     <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div><div id="bereder-kost"></div></div>
+    <div class="card" id="kort-vifte" hidden><h2>Ventilasjon i kjelleren</h2><div id="vifte"></div></div>
     <div class="card" id="kort-basseng" hidden><h2>Basseng</h2><div id="basseng"></div><div id="basseng-kost"></div></div>
     <div class="card"><h2>Fasestrøm</h2><div id="faser"></div></div>
     <div class="card"><h2>Datakilder</h2><div id="kilder"></div></div>
@@ -536,11 +537,12 @@ function tegn(d) {
   tegnVarmepumpe(d.varmepumpe);
   tegnFukt(d.tuya);
   tegnBil(d.bil, (d.kilder || {}).bil);
+  tegnVifte(d.vifte);
   tegnShelly("bereder", d.bereder);
   tegnShelly("basseng", d.basseng);
 
   // Kilder
-  const NAVN = { tibber: "Tibber Pulse", zaptec: "Zaptec", priser: "Spotpriser", elvia: "Elvia", varmepumpe: "Varmepumpe", tuya: "Luftfukting (lokalt)", bereder: "Bereder (Shelly)", basseng: "Basseng (Shelly)", bil: "Bil (OBD)", vaer: "Værvarsel" };
+  const NAVN = { tibber: "Tibber Pulse", zaptec: "Zaptec", priser: "Spotpriser", elvia: "Elvia", varmepumpe: "Varmepumpe", tuya: "Luftfukting (lokalt)", bereder: "Bereder (Shelly)", basseng: "Basseng (Shelly)", bil: "Bil (OBD)", vifte: "Ventilasjon (Flexit)", vaer: "Værvarsel" };
   $("kilder").innerHTML = tabell([
     { t: "Kilde", v: ([k, v]) => `<span style="display:inline-flex;align-items:center;gap:6px"><i class="dot" style="background:${v.feil ? "var(--crit)" : v.sist_ok ? "var(--good)" : "var(--muted)"}"></i>${NAVN[k]}</span>` },
     { t: "Sist OK", v: ([k, v]) => siden(v.sist_ok) + (v.info ? `<br><span class="muted">${esc(v.info)}</span>` : "") + (v.feil ? `<br><span class="err">${esc(v.feil)}</span>` : "") }],
@@ -1135,6 +1137,24 @@ function fuBlokk(e) {
       ${Object.entries(ev.brytere || {}).map(([k, t]) => `<button type="button" data-fu="bryter" data-v="${esc(k)}">${esc(t)}</button>`).join("")}
       <span class="sub fu-styr-status"></span>
     </div>`}</div>`;
+}
+function tegnVifte(v) {
+  $("kort-vifte").hidden = !v;
+  if (!v) return;
+  const gammel = Date.now() / 1000 - v.ts > 300;
+  const status = !v.paa ? `<span class="err">Av</span>` : v.stoppet ? `<span class="err">Stoppet</span>`
+    : `${esc(v.modus[0].toUpperCase() + v.modus.slice(1))}, ${esc(v.hastighet)} styrke` + (v.boost ? " (boost)" : "");
+  const rom = v.rom || {}, ute = v.ute || {}, r = v.raad;
+  const linjer = [
+    gammel ? `<span class="err">ingen avlesing siden ${esc(siden(v.ts))}</span>` : "",
+    `Fukt ved viften ${v.fukt != null ? nf(v.fukt, 0) + " %" : "–"}` +
+      (rom.fukt != null ? ` · i rommet ${nf(rom.fukt, 0)} % og ${nf(rom.temp, 0)} °C <span class="muted">(avfukteren)</span>` : ""),
+    ute.temp != null ? `Ute ${nf(ute.temp, 0)} °C og ${nf(ute.rf, 0)} %` : "",
+    v.alarm ? `<span class="err">Viften melder ${esc(v.alarm)}</span>` : "",
+    v.bytt_filter ? `<span class="err">Filteret bør byttes eller rengjøres</span>` : ""];
+  $("vifte").innerHTML = `<div class="big" style="font-size:22px">${status}</div><div class="sub">${linjer.filter(Boolean).join("<br>")}</div>` +
+    (r ? `<p style="margin:8px 0 0"><b>Råd:</b> ${esc(r.modus)}, ${esc(r.hastighet)} styrke – ${esc(r.grunn)}.` +
+         `<br><span class="muted">${esc(r.grunnlag)}</span></p>` : "");
 }
 function tegnBil(b, k) {
   $("kort-bil").hidden = !b && !(k && (k.sist_ok || k.feil));
