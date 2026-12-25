@@ -32,9 +32,11 @@ class Type:
     tittel: str
     aktiv_w: float   # over dette er apparatet i gang (berederen varmer, bassenget går)
     full: bool       # følg med på når tanken er full (bare bereder)
+    stopp_min: int = 0  # varsle når releet er på, men apparatet ikke har gått på så mange minutter (0 = aldri)
 
 
-TYPER = (Type("bereder", "Berederen", 200, True), Type("basseng", "Bassenget", 20, False))
+# Bassengets pumpe går alltid; står den stille med strøm på, har spaen stoppet (f.eks. feilkode E02).
+TYPER = (Type("bereder", "Berederen", 200, True), Type("basseng", "Bassenget", 20, False, stopp_min=5))
 
 
 class Rele:
@@ -103,6 +105,25 @@ class Rele:
             "feil": s.get("errors") or [],
         })
 
+    async def _sjekk_stopp(self, ts: float, s: dict):
+        if not self.t.stopp_min:
+            return
+        rele, w = bool(s.get("output")), float(s.get("apower") or 0.0)
+        stille = rele and w < self.t.aktiv_w and ts - self.lagret.get("sist_aktiv", ts) >= self.t.stopp_min * 60
+        if stille and not self.lagret.get("stopp_varslet"):
+            self.lagret["stopp_varslet"] = ts
+            self.db.lagre(self.nokkel, self.lagret)
+            log.warning("%s: står stille med releet på (%.0f W)", self.t.navn, w)
+            await varsel.send(f"{self.t.tittel} har stoppet",
+                              f"Releet er på og det er strøm, men {self.t.tittel.lower()} har ikke gått på "
+                              f"{round((ts - self.lagret.get('sist_aktiv', ts)) / 60)} min ({w:.0f} W). "
+                              "Sjekk panelet (f.eks. feilkode E02: for lite vannstrøm, tett filter, luft eller is).",
+                              "high", "warning")
+        elif not stille and w >= self.t.aktiv_w and self.lagret.pop("stopp_varslet", None):
+            self.db.lagre(self.nokkel, self.lagret)
+            await varsel.send(f"{self.t.tittel} går igjen", f"{self.t.tittel} trekker strøm igjen ({w:.0f} W).",
+                              "default", "white_check_mark")
+
     async def oppdater(self, http: aiohttp.ClientSession):
         ts = time.time()
         try:
@@ -124,6 +145,7 @@ class Rele:
                               "default", "white_check_mark")
         slatt_av = self._logg(ts, s)
         self.publiser(ts, s)
+        await self._sjekk_stopp(ts, s)
         if slatt_av:
             hvem = {"matter": "fra Google Home/Matter", "init": "etter en omstart av Shellyen", "button": "med knappen",
                     "WS_in": "fra Shelly-appen eller nettsiden", "HTTP_in": "fra nettsiden"}.get(s.get("source"), "")

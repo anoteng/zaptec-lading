@@ -374,6 +374,8 @@ Gen2 eller nyere), leser tjenesten effekt og energi lokalt hvert 10. sekund. Den
 per time (`time_shelly`), og når apparatet sist gikk. For berederen også når den sist var full, det vil si at releet
 står på, men termostaten har slått av elementet. Tjenesten slår **aldri** releene av eller på, men sender varsel
 hvis et rele går av eller en Shelly ikke har svart på 10 minutter, siden apparatet da står uten strøm.
+For bassenget, der pumpa alltid går, varsles det også når releet er på, men pumpa har stått stille i 5 minutter
+(f.eks. feilkode E02 på spaen), og når den går igjen.
 
 1. Koble Shellyen til wifi (Shelly-appen, eller Google Home/Apple Home via Matter) og gi den fast IP i ruteren.
 2. I Shellyen: sett at releet skal være **på** etter strømbrudd (`initial_state: on`), så berederen alltid varmer
