@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS bil_logg (       -- OBD-modulen i bilen, høyst hvert
   kapasitet REAL, celle_min REAL, celle_maks REAL, celle_snitt REAL, i_gang INTEGER);
 CREATE TABLE IF NOT EXISTS time_vifte (      -- ventilasjonsviften: timesnitt av fukt (viften og rommet), hastighet, andel i gang
   time INTEGER PRIMARY KEY, fukt REAL, fukt_rom REAL, hastighet REAL, i_gang REAL, n INTEGER);
+CREATE TABLE IF NOT EXISTS vifte_logg (       -- styringen av ventilasjonsviften: hva den endret (eller ville endret) og hvorfor
+  ts REAL, handling TEXT, fra TEXT, til TEXT, grunn TEXT, utfort INTEGER);
 CREATE TABLE IF NOT EXISTS time_vaer (       -- utetemperatur per time som har vært (Open-Meteo: analyse/arkiv)
   time INTEGER PRIMARY KEY, ute REAL);
 CREATE TABLE IF NOT EXISTS vaer_varsel (     -- værvarsel per time (Open-Meteo), siste henting

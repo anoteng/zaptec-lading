@@ -3,9 +3,14 @@
 Protokollen er Blauberg Vento sin UDP-protokoll på port 4000 (samme som Home Assistant-integrasjonene bruker).
 Ved master/slave er bare masteren på nettet; slaven følger den trådløst.
 
-Bare avlesing: tjenesten styrer ikke viftene, men varsler hvis de stopper, slås av, gir alarm, slutter å svare eller
-trenger filterbytte. Den gir også råd om drift ut fra fukt inne (viftens sensor og avfukteren i samme rom) og ute
-(Open-Meteo): kald uteluft holder lite vann, så da tørker ventilasjon; fuktig, mild uteluft gjør det motsatte.
+Varsler hvis viften stopper, slås av, gir alarm, slutter å svare eller trenger filterbytte. Gir råd om drift ut fra
+fukt inne (avfukteren i samme rom, ellers viftens sensor) og ute (Open-Meteo): kald uteluft holder lite vann, så da
+tørker ventilasjon; fuktig, mild uteluft gjør det motsatte.
+
+Styring ([vifte] styring = av / dryrun / aktiv): følger rådet (modus og styrke) når det har holdt seg i
+STABIL_SEK og det er MIN_MELLOM_SEK siden forrige endring. Endrer noen viften selv (app, panel, fjernkontroll),
+holdes styringen unna i MANUELL_SEK; den rører heller ikke viften når den er av, eller under boost, natt- eller
+festmodus. Alt logges i vifte_logg, også det den ville gjort i dryrun.
 """
 import asyncio
 import logging
@@ -26,6 +31,11 @@ SJEKK_SEK = 60
 BORTE_VARSEL_SEK = 600
 UTE_SEK = 1800
 OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
+STABIL_SEK = 600          # rådet må ha vært det samme så lenge før det følges
+MIN_MELLOM_SEK = 1800     # minst så lenge mellom endringer
+MANUELL_SEK = 4 * 3600    # så lenge styringen holder seg unna etter en manuell endring
+MODUS_KODE = {"ventilasjon": 0, "varmegjenvinning": 1, "tilluft": 2}
+HAST_KODE = {"lav": 1, "middels": 2, "høy": 3}
 
 # Parameter → (navn, antall byte). Lengden står i svaret, men brukes til tolking av noen felt.
 PARAMETRE = {0x01: "paa", 0x02: "hastighet", 0x06: "boost", 0x07: "timer", 0x0F: "fukt_auto", 0x19: "fukt_grense",
@@ -84,6 +94,23 @@ async def les(adresse: str, enhet_id: str, passord: str) -> dict:
     return _tolk(d)
 
 
+async def skriv(adresse: str, enhet_id: str, passord: str, verdier: dict[int, int]) -> dict:
+    """Skriv parametre (én byte hver) og les svaret (funksjon 0x03: skriv med svar)."""
+    data = bytes([0xFD, 0xFD, 0x02, len(enhet_id)]) + enhet_id.encode() + bytes([len(passord)]) + passord.encode()
+    data += bytes([0x03]) + b"".join(bytes([p, v]) for p, v in verdier.items())
+    cs = sum(data[2:]) & 0xFFFF
+    loop = asyncio.get_running_loop()
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setblocking(False)
+    try:
+        await loop.sock_connect(s, (adresse, PORT))
+        await loop.sock_sendall(s, data + bytes([cs & 0xFF, cs >> 8]))
+        d = await asyncio.wait_for(loop.sock_recv(s, 1024), 3)
+    finally:
+        s.close()
+    return _tolk(d)
+
+
 def absolutt_fukt(temp: float, rf: float) -> float:
     """g vann per m³ luft (Magnus-formelen)."""
     es = 6.112 * math.exp(17.67 * temp / (temp + 243.5))
@@ -125,6 +152,44 @@ class Vifte:
         self.sist_svar = time.time()
         self.ute: dict | None = None
         self.sist_ute = 0.0
+        self.styring = str(vc.get("styring") or "av").strip().lower()
+        self.st = db.hent("vifte_styring", {})  # satt {modus, hast, ts}, onske {modus, hast, fra}, sist_endret, manuell_til
+
+    def _loggfor(self, ts: float, handling: str, fra: str, til: str, grunn: str, utfort: bool):
+        self.db.x("INSERT INTO vifte_logg VALUES (?, ?, ?, ?, ?, ?)", ts, handling, fra, til, grunn, int(utfort))
+        log.info("vifte: %s %s → %s (%s)", handling, fra, til, grunn)
+
+    async def _styr(self, ts: float, s: dict, raad_: dict | None):
+        if self.styring not in ("aktiv", "dryrun"):
+            return
+        naa_m, naa_h = s.get("modus"), s.get("hastighet")
+        navn = lambda m, h: f"{MODUSER.get(m, m)} {HASTIGHETER.get(h, h)}"
+        satt = self.st.get("satt")
+        # Manuell endring: viften står annerledes enn vi satte den (og det er ikke rett etter at vi satte den).
+        if satt and ts - satt["ts"] > 90 and (naa_m, naa_h) != (satt["modus"], satt["hast"]):
+            self.st.update(manuell_til=ts + MANUELL_SEK, satt=None)
+            self._loggfor(ts, "manuell endring", navn(satt["modus"], satt["hast"]), navn(naa_m, naa_h),
+                          f"endret i appen/på panelet; styringen venter {MANUELL_SEK // 3600} t", False)
+        try:
+            if not raad_ or not s.get("paa") or s.get("boost") or s.get("timer") or ts < self.st.get("manuell_til", 0):
+                return
+            m, h = MODUS_KODE[raad_["modus"]], HAST_KODE[raad_["hastighet"]]
+            onske = self.st.get("onske") or {}
+            if (onske.get("modus"), onske.get("hast")) != (m, h):
+                self.st["onske"] = {"modus": m, "hast": h, "fra": ts}
+                return
+            if (naa_m, naa_h) == (m, h) or ts - onske["fra"] < STABIL_SEK \
+                    or ts - self.st.get("sist_endret", 0) < MIN_MELLOM_SEK:
+                return
+            grunn = f"{raad_['grunn']} ({raad_['grunnlag']})"
+            if self.styring == "aktiv":
+                await skriv(self.adresse, self.enhet_id, self.passord, {0xB7: m, 0x02: h})
+                self.st["satt"] = {"modus": m, "hast": h, "ts": ts}
+            self.st["sist_endret"] = ts
+            self._loggfor(ts, "endret" if self.styring == "aktiv" else "ville endret (dryrun)",
+                          navn(naa_m, naa_h), navn(m, h), grunn, self.styring == "aktiv")
+        finally:
+            self.db.lagre("vifte_styring", self.st)
 
     def _varslet(self, nokkel: str, aktiv: bool) -> bool:
         """True første gang en tilstand blir aktiv (så varselet sendes én gang); nullstilles når den går over."""
@@ -193,6 +258,13 @@ class Vifte:
              "ute": self.ute,
              "raad": raad(rom_t, rom_rf if rom_rf is not None else s.get("fukt"),
                           (self.ute or {}).get("temp"), (self.ute or {}).get("rf"))}
+        try:
+            await self._styr(ts, s, b["raad"])
+        except Exception as e:
+            log.warning("vifte: styring feilet: %s", e)
+            self._loggfor(ts, "feil", "", "", str(e)[:200], False)
+        b["styring"] = {"modus": self.styring, "manuell_til": self.st.get("manuell_til") if ts < self.st.get("manuell_til", 0) else None,
+                        "logg": [dict(x) for x in self.db.alle("SELECT * FROM vifte_logg ORDER BY ts DESC LIMIT 15")]}
         self.tilstand.vifte = b
         self._logg(ts, s, rom_rf)
         if self._varslet("av", not b["paa"]):

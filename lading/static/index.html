@@ -1155,6 +1155,15 @@ function tegnVifte(v) {
   $("vifte").innerHTML = `<div class="big" style="font-size:22px">${status}</div><div class="sub">${linjer.filter(Boolean).join("<br>")}</div>` +
     (r ? `<p style="margin:8px 0 0"><b>Råd:</b> ${esc(r.modus)}, ${esc(r.hastighet)} styrke – ${esc(r.grunn)}.` +
          `<br><span class="muted">${esc(r.grunnlag)}</span></p>` : "");
+  const st = v.styring || {};
+  if (st.modus && st.modus !== "av") {
+    $("vifte").innerHTML += `<p class="sub" style="margin:6px 0 0">Automatisk styring: ${st.modus === "aktiv" ? "på" : "prøvemodus (endrer ingenting)"}` +
+      (st.manuell_til ? ` · venter til ${esc(klokke(st.manuell_til))} etter manuell endring` : "") + `</p>` +
+      ((st.logg || []).length ? `<details><summary>Logg (${st.logg.length} siste)</summary>` + tabell([
+        { t: "Tid", v: x => esc(klokke(x.ts)) },
+        { t: "Hva", v: x => esc(x.handling) + (x.fra || x.til ? `: ${esc(x.fra)} → <b>${esc(x.til)}</b>` : "") },
+        { t: "Hvorfor", v: x => `<span class="muted">${esc(x.grunn)}</span>` }], st.logg) + `</details>` : "");
+  }
 }
 function tegnBil(b, k) {
   $("kort-bil").hidden = !b && !(k && (k.sist_ok || k.feil));

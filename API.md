@@ -313,7 +313,9 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 ("lav"/"middels"/"høy"/"manuell"), boost, fukt (viftens sensor, %), fukt_auto, fukt_grense, rpm [vifte 1, vifte 2],
 alarm, bytt_filter, stoppet, rom {temp, fukt, kilde} (avfukteren i samme rom), ute {temp, rf} (Open-Meteo),
 raad {modus, hastighet, grunn, grunnlag, ah_inne, ah_ute}, historikk [[time, fukt, fukt_rom, hastighet, i_gang]]}`.
-Viften kan ikke styres via API-et. `raad` er bare et forslag basert på absolutt fuktighet inne og ute.
+Viften kan ikke styres via API-et. `raad` er forslaget basert på absolutt fuktighet inne og ute; med automatisk
+styring (`styring.modus` = `aktiv`) følger tjenesten det selv. `styring.logg[]` (`ts`, `handling`, `fra`, `til`,
+`grunn`, `utfort`) viser hva den har endret, og `styring.manuell_til` når den venter etter en manuell endring.
 
 ### Batteriprosent fra bilen (bare lesing)
 

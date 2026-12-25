@@ -389,8 +389,13 @@ For bassenget, der pumpa alltid går, varsles det også når releet er på, men 
 Flexit Roomie Dual WiFi V2 er en Blauberg Vento Expert V.2 med annet merke, og kan leses lokalt over UDP (port 4000,
 samme protokoll som Home Assistant-integrasjonene bruker). Ved master/slave er bare masteren på nettet. Tjenesten
 leser status hvert minutt: modus (varmegjenvinning, ventilasjon, tilluft), styrke, viftens fuktsensor, turtall,
-alarm og filterbytte. Den lagrer timesnitt (`time_vifte`) og **styrer ikke viften**, men varsler hvis den slås av,
-stopper, gir alarm, ikke svarer på 10 minutter eller trenger filterbytte.
+alarm og filterbytte. Den lagrer timesnitt (`time_vifte`) og varsler hvis viften slås av, stopper, gir alarm, ikke
+svarer på 10 minutter eller trenger filterbytte.
+
+Med `LADING_VIFTE_STYRING=aktiv` følger tjenesten rådet under (modus og styrke): først når rådet har holdt seg i
+10 minutter, og høyst hver halvtime. Endrer noen viften i appen eller på panelet, holder styringen seg unna i
+4 timer, og den rører den ikke når den er av eller under boost, natt- eller festmodus. Alle endringer logges i
+`vifte_logg` og vises på kortet. `dryrun` logger bare hva den ville gjort.
 
 Kortet gir også råd om drift for å holde fukten nede. Det sammenligner absolutt fuktighet inne (avfukteren i samme
 rom, eller viftens sensor) med uteluften (Open-Meteo): tørr uteluft betyr at ventilasjon tørker, fuktig og mild
