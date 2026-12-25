@@ -205,6 +205,8 @@ interval:
                 url: !secret bil_push_url   # https://<din adresse>/api/bil/push
                 request_headers:
                   Authorization: !secret bil_auth
+                  CF-Access-Client-Id: !secret cf_access_id          # Cloudflare Access-tjenestetoken (tom = uten Access)
+                  CF-Access-Client-Secret: !secret cf_access_secret
                   Content-Type: application/json
                 json: |-
                   auto sett = [&](const char *k, float v) { if (!std::isnan(v)) root[k] = v; };
