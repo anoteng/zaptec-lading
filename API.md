@@ -307,15 +307,21 @@ dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
 | `ts` | Tidspunkt for siste avlesing |
 | `historikk` | Siste 48 timer: `[[time, kWh, minutter i gang], …]` |
 
-### Ventilasjonsviften (bare lesing)
+### `POST /api/vifte`: ventilasjonsviften
 
 `/api/status` → `vifte`: `null`, eller `{paa, modus ("varmegjenvinning"/"ventilasjon"/"tilluft"), hastighet
 ("lav"/"middels"/"høy"/"manuell"), boost, fukt (viftens sensor, %), fukt_auto, fukt_grense, rpm [vifte 1, vifte 2],
 alarm, bytt_filter, stoppet, rom {temp, fukt, kilde} (avfukteren i samme rom), ute {temp, rf} (Open-Meteo),
 raad {modus, hastighet, grunn, grunnlag, ah_inne, ah_ute}, historikk [[time, fukt, fukt_rom, hastighet, i_gang]]}`.
-Viften kan ikke styres via API-et. `raad` er forslaget basert på absolutt fuktighet inne og ute; med automatisk
-styring (`styring.modus` = `aktiv`) følger tjenesten det selv. `styring.logg[]` (`ts`, `handling`, `fra`, `til`,
-`grunn`, `utfort`) viser hva den har endret, og `styring.manuell_til` når den venter etter en manuell endring.
+`raad` er forslaget basert på absolutt fuktighet inne og ute; med automatisk styring (`styring.modus` = `aktiv`)
+følger tjenesten det selv. `styring.logg[]` (`ts`, `handling`, `fra`, `til`, `grunn`, `utfort`) viser hva som er
+endret. `styring.manuell` er `true` når noen har valgt selv: til `styring.manuell_til`, eller til automatikken slås
+på igjen (`styring.til_videre`).
+
+Manuelt valg, bare når brukeren ber om det:
+`{"modus": "varmegjenvinning", "hastighet": "høy", "timer": 4}` (`timer` 1–336, eller `null` = til videre).
+Tilbake til automatikken: `{"auto": true}`. Svaret er ny `vifte`-status. Viften kan ikke slås av eller på herfra;
+er den av, avvises valget med 400. Svarer den ikke, kommer 502 og ingenting er endret.
 
 ### Batteriprosent fra bilen (bare lesing)
 

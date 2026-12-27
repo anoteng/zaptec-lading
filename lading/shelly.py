@@ -118,11 +118,11 @@ class Rele:
                               f"Releet er på og det er strøm, men {self.t.tittel.lower()} har ikke gått på "
                               f"{round((ts - self.lagret.get('sist_aktiv', ts)) / 60)} min ({w:.0f} W). "
                               "Sjekk panelet (f.eks. feilkode E02: for lite vannstrøm, tett filter, luft eller is).",
-                              "high", "warning")
+                              "high", "warning", lenke_til="#vann")
         elif not stille and w >= self.t.aktiv_w and self.lagret.pop("stopp_varslet", None):
             self.db.lagre(self.nokkel, self.lagret)
             await varsel.send(f"{self.t.tittel} går igjen", f"{self.t.tittel} trekker strøm igjen ({w:.0f} W).",
-                              "default", "white_check_mark")
+                              "default", "white_check_mark", lenke_til="#vann")
 
     async def oppdater(self, http: aiohttp.ClientSession):
         ts = time.time()
@@ -135,14 +135,14 @@ class Rele:
                 self.db.lagre(self.nokkel, self.lagret)
                 await varsel.send(f"{self.t.tittel}: Shellyen svarer ikke",
                                   f"Ingen svar på {round((ts - self.sist_svar) / 60)} min. Strømbrudd på kursen, eller "
-                                  "wifi-trøbbel? Sjekk at apparatet går.", "high", "warning")
+                                  "wifi-trøbbel? Sjekk at apparatet går.", "high", "warning", lenke_til="#vann")
             raise
         self.sist_svar = ts
         if self.lagret.pop("borte_varslet", None):
             self.db.lagre(self.nokkel, self.lagret)
             await varsel.send(f"{self.t.tittel}: Shellyen svarer igjen",
                               "Releet er " + ("på." if s.get("output") else "AV – apparatet står uten strøm."),
-                              "default", "white_check_mark")
+                              "default", "white_check_mark", lenke_til="#vann")
         slatt_av = self._logg(ts, s)
         self.publiser(ts, s)
         await self._sjekk_stopp(ts, s)
@@ -152,7 +152,7 @@ class Rele:
             log.warning("%s: releet ble slått av (%s)", self.t.navn, s.get("source"))
             await varsel.send(f"{self.t.tittel} er uten strøm",
                               f"Shelly-releet ble slått av {hvem}".rstrip() + ". Tjenesten slår det ikke på igjen; "
-                              "slå det på i Google Home eller Shelly-appen hvis det ikke var meningen.", "high", "warning")
+                              "slå det på i Google Home eller Shelly-appen hvis det ikke var meningen.", "high", "warning", lenke_til="#vann")
         b = getattr(self.tilstand, self.t.navn)
         self.kilde.ok(f"i gang, {b['effekt_w']} W" if b["aktiv"] else "releet er på, står stille" if b["rele"] else "releet er AV")
 

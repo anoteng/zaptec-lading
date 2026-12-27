@@ -16,6 +16,11 @@ Prioriteringene er, i rekkefølge:
 
 ## Hva den gjør
 
+**Websiden** er delt i faner: **Oversikt** (status, forbruk siste 48 timer og det som trenger oppmerksomhet), **Bil**
+(ladestyring, bilen, laderen, kostnad), **Strøm** (regning, priser, døgnmakser), **Klima** (varmepumpe, ventilasjon,
+luftfukting) og **Vann** (bereder, basseng). Under **Oppsett** (ikonet øverst til høyre) ligger strømavtale,
+innlogginger og datakilder. En prikk på en fane betyr at noe der bør ses på.
+
 **Logging (alltid)**
 - Husets forbruk og fasestrøm hvert ~10. sekund fra Tibber Pulse (sanntids-API via websocket).
 - Laderens status hvert minutt fra Zaptec: tilkoblet/lader/pause, effekt, strøm og målerstand.
@@ -192,7 +197,7 @@ og kapasitetstrinn, inkludert avgifter og mva. Når nettselskapet endrer prisene
 `[[tariff.perioder]]` til med `fra`-dato. En periode uten `trinn` arver trinnene fra perioden før.
 For et annet nettselskap erstattes periodene med deres tariff.
 
-**Strømavtale og støtte** (websiden, under «Strømavtale og støtte»):
+**Strømavtale og støtte** (websiden, Oppsett → «Strømavtale og støtte»):
 - **Påslag** (øre/kWh) og **fastbeløp** (kr/mnd) med mva, slik de står på fakturaen. Hver rad gjelder fra
   og med datoen sin.
 - **Norgespris:** fast pris per kWh. Staten dekker forskjellen når spotprisen er høyere, og du betaler
@@ -325,7 +330,7 @@ MELCloud-appen er ikke støttet. Tjenesten bruker [aiomelcloudhome](https://gith
 det samme biblioteket som Home Assistant bruker. Mitsubishi har ikke noe offisielt API, så dette kan slutte å
 virke hvis de endrer noe. Lading og strømovervåking påvirkes ikke av det.
 
-1. Åpne websiden og kortet **Varmepumpe**.
+1. Åpne websiden, **Oppsett** og kortet **Tilkoblinger**.
 2. Logg inn med e-post og passord fra MELCloud Home-appen og trykk **Koble til**.
 
 Innloggingen testes mot MELCloud Home før den lagres i `.env`. Passordet sendes aldri tilbake fra API-et.
@@ -356,7 +361,7 @@ Lokal styring krever en nøkkel per apparat, som bare finnes i Tuyas sky. Den he
 1. Legg apparatene i appen **Smart Life**. Wilfas egen app (WiLife) gir ikke tilgang, så Wilfa-apparater må
    fjernes der og legges til på nytt i Smart Life.
 2. Finn brukerkoden i Smart Life: **Meg → ⚙ → Konto og sikkerhet → Brukerkode**.
-3. Lim den inn under **Luftfukting** på websiden og trykk **Vis QR-kode**.
+3. Lim den inn under **Oppsett → Tilkoblinger** på websiden og trykk **Vis QR-kode**.
 4. Skann QR-koden med Smart Life (skanneren øverst til høyre) og godkjenn.
 
 Tjenesten henter apparatlista og nøklene, logger ut av skyen igjen og leter etter apparatene på nettet (ca. 20 s).
@@ -395,7 +400,10 @@ svarer på 10 minutter eller trenger filterbytte.
 Med `LADING_VIFTE_STYRING=aktiv` følger tjenesten rådet under (modus og styrke): først når rådet har holdt seg i
 10 minutter, og høyst hver halvtime. Endrer noen viften i appen eller på panelet, holder styringen seg unna i
 4 timer, og den rører den ikke når den er av eller under boost, natt- eller festmodus. Alle endringer logges i
-`vifte_logg` og vises på kortet. `dryrun` logger bare hva den ville gjort.
+`vifte_logg` og vises på kortet. `dryrun` logger bare hva den ville gjort. Rådet har slingringsmonn (tørt nok ved
+55 %, og det gjelder til fukten når 60 %), så viften ikke skifter hver gang avfukteren slår seg av og på.
+
+På kortet kan modus og styrke også velges **manuelt**, i et antall timer eller til automatikken slås på igjen.
 
 Kortet gir også råd om drift for å holde fukten nede. Det sammenligner absolutt fuktighet inne (avfukteren i samme
 rom, eller viftens sensor) med uteluften (Open-Meteo): tørr uteluft betyr at ventilasjon tørker, fuktig og mild

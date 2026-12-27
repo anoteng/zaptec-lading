@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import avtale, bil, elbil, regning, status, styring, tuya, varmepumpe
+from . import avtale, bil, elbil, regning, status, styring, tuya, varmepumpe, vifte
 from .db import DB
 from .tilstand import Tilstand
 
@@ -189,6 +189,21 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
             return web.json_response({"feil": str(e)}, status=400)
         return web.json_response({"ok": ok})
 
+    async def api_vifte(req: web.Request):
+        """{"modus", "hastighet", "timer": tall eller null (til videre)}, eller {"auto": true}."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict):
+                raise ValueError("forventet et JSON-objekt")
+            await vifte.velg(d)
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        except Exception as e:
+            return web.json_response({"feil": str(e) or "viften svarte ikke"}, status=502)
+        return web.json_response(tilstand.vifte)
+
     async def api_bil_km(req: web.Request):
         """{"km": N}: kilometerstanden bilen viser nå (kalibrerer den kjørte avstanden fra OBD-modulen)."""
         if not ikke_csrf(req):
@@ -254,6 +269,7 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
     app.router.add_post("/api/varmepumpe", api_vp_styr)
     app.router.add_post("/api/varmepumpe/planlagt", api_vp_planlagt)
     app.router.add_post("/api/bil/km", api_bil_km)
+    app.router.add_post("/api/vifte", api_vifte)
     app.router.add_post("/api/bil/push", api_bil_push)
     app.router.add_post("/api/varmepumpe/program", api_vp_program)
     app.router.add_get("/api/tuya/innlogging", api_tuya_innlogging)

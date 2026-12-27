@@ -2,7 +2,7 @@
 <html lang="nb">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lading</title>
 <meta name="theme-color" content="#f9f9f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)">
@@ -39,9 +39,11 @@
 body { margin: 0; background: var(--page); color: var(--ink);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 16px; }
+header { display: flex; align-items: center; gap: 4px 14px; margin-bottom: 14px; }
+#tid { flex: 1; min-width: 0; }
 h1 { font-size: 22px; margin: 0; font-weight: 650; }
 h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
+h3 { font-size: 14px; margin: 16px 0 4px; font-weight: 600; }
 .sub { color: var(--ink-2); }
 .muted { color: var(--muted); }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-bottom: 12px; }
@@ -109,27 +111,88 @@ dialog h2 { margin-bottom: 8px; } dialog p { margin: 0 0 12px; }
 .modus { font-size: 13px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--ring); }
 .tall { display: flex; flex-wrap: wrap; gap: 8px 40px; margin-bottom: 4px; }
 tr.sum td { font-weight: 600; border-bottom: none; }
+[hidden] { display: none !important; }
+a { color: var(--s1); }
+/* Faner: rad under tittelen på store skjermer, fast linje nederst på mobil */
+.faner { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--grid); }
+.faner a, .tannhjul { position: relative; color: var(--ink-2); text-decoration: none; display: inline-flex; align-items: center; }
+.faner a { gap: 8px; padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.faner a:hover, .tannhjul:hover { color: var(--ink); }
+.faner a[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--s1); }
+.faner svg, .tannhjul svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.faner a[aria-current] svg, .tannhjul[aria-current] { color: var(--s1); }
+.tannhjul { padding: 8px; margin-right: -8px; }
+.prikk { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--page); top: 7px; left: 28px; }
+.tannhjul .prikk { top: 5px; left: 22px; }
+.prikk.alvor { background: var(--crit); }
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+.merknad { display: flex; gap: 10px; align-items: baseline; padding: 10px 14px; margin-bottom: 8px; border-radius: 10px; color: var(--ink);
+  text-decoration: none; background: var(--surface); border: 1px solid var(--ring); }
+.merknad .dot { background: var(--warn); position: relative; top: -1px; } .merknad.alvor .dot { background: var(--crit); }
+#merknader:not(:empty) { margin-bottom: 12px; }
+.fliser { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); margin-bottom: 12px; }
+.flis { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 12px 14px; color: var(--ink); text-decoration: none; min-width: 0; }
+.flis:hover { border-color: var(--ink-2); }
+.flis b { display: block; font-size: 18px; font-weight: 650; line-height: 1.25; margin: 2px 0; overflow-wrap: anywhere; }
+.flis .sub { font-size: 13px; line-height: 1.35; }
+.rad { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 10px 0; }
+.rad-t { min-width: 68px; color: var(--ink-2); font-size: 14px; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 8px 8px 0; } .seg button.valgt, .seg button:hover { position: relative; z-index: 1; }
+@media (max-width: 719px) {
+  main { padding: 14px 12px calc(84px + env(safe-area-inset-bottom)); }
+  .faner { position: fixed; inset: auto 0 0 0; z-index: 5; margin: 0; gap: 0; background: var(--surface); border: 0; border-top: 1px solid var(--grid);
+    padding-bottom: env(safe-area-inset-bottom); }
+  .faner a { flex: 1; min-width: 0; flex-direction: column; gap: 2px; padding: 8px 2px 7px; margin: 0; border: 0; font-size: 12px; }
+  .faner svg { width: 23px; height: 23px; }
+  .prikk { left: calc(50% + 8px); top: 5px; box-shadow: 0 0 0 2px var(--surface); }
+  .tannhjul .prikk { box-shadow: 0 0 0 2px var(--page); }
+  .fliser { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid { gap: 10px; margin-bottom: 10px; } .card { padding: 12px 14px; } .big { font-size: 26px; }
+  button, select { min-height: 40px; }
+}
 td .forkl { display: block; color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Lading</h1>
+    <h1 id="fane-tittel">Oversikt</h1>
     <span class="sub" id="tid">laster …</span>
-    <span class="pill" id="tariff"></span>
+    <a class="tannhjul" href="#oppsett" data-fane="oppsett" aria-label="Oppsett" title="Oppsett"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><i class="prikk" hidden></i></a>
   </header>
+  <nav class="faner" aria-label="Faner"><a href="#oversikt" data-fane="oversikt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg><span>Oversikt</span><i class="prikk" hidden></i></a><a href="#bil" data-fane="bil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v-3.5l2-5A2 2 0 0 1 7.900 6.200h8.200A2 2 0 0 1 18 7.500l2 5V16M4 12.500h16M4 16h16v2.500h-3V16M7 16v2.500H4V16"/></svg><span>Bil</span><i class="prikk" hidden></i></a><a href="#strom" data-fane="strom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg><span>Strøm</span><i class="prikk" hidden></i></a><a href="#klima" data-fane="klima"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h10a2.500 2.500 0 1 0-2.500-2.500M4 13h14a2.500 2.500 0 1 1-2.500 2.500M4 17h6a2 2 0 1 1-2 2"/></svg><span>Klima</span><i class="prikk" hidden></i></a><a href="#vann" data-fane="vann"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500s6 6.300 6 10.500a6 6 0 0 1-12 0c0-4.200 6-10.500 6-10.500z"/></svg><span>Vann</span><i class="prikk" hidden></i></a></nav>
   <div id="effektvarsel" role="status" aria-live="polite"></div>
 
+  <div class="fane" id="fane-oversikt">
+  <div id="merknader"></div>
   <section class="grid">
-    <div class="card"><div class="label">Huset nå</div><div class="big" id="hus">–</div><div class="sub" id="hus-sub"></div></div>
-    <div class="card"><div class="label">Laderen</div><div class="big" id="lader">–</div><div class="sub" id="lader-sub"></div></div>
+    <div class="card"><div class="label">Huset nå</div><div class="big" id="hus">–</div><div class="sub" id="hus-sub"></div><div class="pill" id="tariff" style="margin-top:8px"></div></div>
     <div class="card"><div class="label">Denne timen</div><div class="big" id="time">–</div><div class="sub" id="time-sub"></div>
       <div class="bar" id="time-bar"><span></span><i></i></div><div class="muted" id="time-bar-txt" style="font-size:12px"></div></div>
     <div class="card"><div class="label">Kapasitetstrinn denne måneden</div><div class="big" id="trinn">–</div><div class="sub" id="trinn-sub"></div>
       <div class="bar" id="trinn-bar"><span></span></div><div class="muted" id="trinn-bar-txt" style="font-size:12px"></div></div>
   </section>
 
+  <section class="fliser" id="fliser" aria-label="Status"></section>
+  <section class="grid">
+    <div class="card wide">
+      <h2>Forbruk siste 48 timer</h2>
+      <div class="legend"><span><i class="sw" style="background:var(--s1)"></i>Huset ellers</span>
+        <span id="leg-vp" hidden><i class="sw" style="background:var(--s3)"></i>Varmepumpe</span>
+        <span id="leg-bereder" hidden><i class="sw" style="background:var(--s4)"></i>Bereder</span>
+        <span id="leg-basseng" hidden><i class="sw" style="background:var(--s5)"></i>Basseng</span>
+        <span><i class="sw" style="background:var(--s2)"></i>Elbil</span>
+        <span><i class="sw" style="background:var(--band);outline:1px solid var(--ring)"></i>Natt/helg-tariff</span>
+        <span><i class="sw" style="height:2px;background:var(--ink-2)"></i>Grense for trinnet</span></div>
+      <div id="chart-timer"></div>
+      <details><summary>Vis som tabell</summary><div id="tab-timer"></div></details>
+    </div>
+  </section>
+  </div>
+
+  <div class="fane" id="fane-bil" hidden>
   <section class="grid">
     <div class="card wide">
       <h2 style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">Ladestyring <span class="modus" id="st-modus"></span></h2>
@@ -170,6 +233,25 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
   </section>
 
   <section class="grid">
+    <div class="card" id="kort-bil" hidden><h2>Bilen</h2><div id="bil"></div></div>
+    <div class="card"><h2>Laderen</h2><div id="lader-detaljer"></div></div>
+  </section>
+
+  <section class="grid">
+    <div class="card wide">
+      <h2>Hva elbilen koster</h2>
+      <div class="big" id="elbil-sum">–</div><div class="sub" id="elbil-sub"></div>
+      <p id="elbil-kap" style="margin:8px 0"></p>
+      <details><summary>Per måned</summary><div id="elbil-mnd"></div></details>
+      <details><summary>Siste ladeøkter</summary><div id="elbil-okter"></div></details>
+      <p class="muted" style="margin:8px 0 0;font-size:13px">Strøm (spot + påslag, etter Norgespris eller strømstønad) + nettleiens energiledd for timene bilen lader,
+        pluss kapasitetsledd bilen eventuelt løfter måneden opp i. Fastbeløp er ikke med. Kilde: laderens målte effekt.</p>
+    </div>
+  </section>
+  </div>
+
+  <div class="fane" id="fane-strom" hidden>
+  <section class="grid">
     <div class="card wide">
       <h2 id="regning-tittel">Strømregning</h2>
       <div class="tall">
@@ -186,39 +268,6 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
       <details><summary>Vis som tabell</summary><div id="tab-regning"></div></details>
       <p class="muted" id="regning-note" style="margin:8px 0 0;font-size:13px"></p>
     </div>
-    <div class="card wide" id="temp-kort">
-      <h2>Døgnforbruk og utetemperatur <span class="muted" style="font-weight:400">(uten elbil)</span></h2>
-      <div class="legend"><span><i class="sw" style="background:var(--s1);border-radius:50%;width:9px;height:9px"></i>Uten vedfyring</span>
-        <span><i class="sw" style="background:var(--s3);border-radius:50%;width:9px;height:9px"></i>Vedfyring</span>
-        <span id="temp-linje-leg"><i class="sw" style="height:0;border-top:2px dashed var(--ink-2);width:14px"></i>Trend</span></div>
-      <div id="chart-temp"></div>
-      <p class="sub" id="temp-tekst" style="margin:6px 0 0"></p>
-      <details><summary>Vis som tabell</summary><div id="tab-temp"></div></details>
-    </div>
-    <div class="card wide">
-      <h2>Hva elbilen koster</h2>
-      <div class="big" id="elbil-sum">–</div><div class="sub" id="elbil-sub"></div>
-      <p id="elbil-kap" style="margin:8px 0"></p>
-      <details><summary>Per måned</summary><div id="elbil-mnd"></div></details>
-      <div id="elbil-okter"></div>
-      <p class="muted" style="margin:8px 0 0;font-size:13px">Strøm (spot + påslag, etter Norgespris eller strømstønad) + nettleiens energiledd for timene bilen lader,
-        pluss kapasitetsledd bilen eventuelt løfter måneden opp i. Fastbeløp er ikke med. Kilde: laderens målte effekt.</p>
-    </div>
-  </section>
-
-  <section class="grid">
-    <div class="card wide">
-      <h2>Forbruk siste 48 timer</h2>
-      <div class="legend"><span><i class="sw" style="background:var(--s1)"></i>Huset ellers</span>
-        <span id="leg-vp" hidden><i class="sw" style="background:var(--s3)"></i>Varmepumpe</span>
-        <span id="leg-bereder" hidden><i class="sw" style="background:var(--s4)"></i>Bereder</span>
-        <span id="leg-basseng" hidden><i class="sw" style="background:var(--s5)"></i>Basseng</span>
-        <span><i class="sw" style="background:var(--s2)"></i>Elbil</span>
-        <span><i class="sw" style="background:var(--band);outline:1px solid var(--ring)"></i>Natt/helg-tariff</span>
-        <span><i class="sw" style="height:2px;background:var(--ink-2)"></i>Grense for trinnet</span></div>
-      <div id="chart-timer"></div>
-      <details><summary>Vis som tabell</summary><div id="tab-timer"></div></details>
-    </div>
     <div class="card wide">
       <h2>Spotpris i dag og i morgen <span class="muted" style="font-weight:400">(eks. mva, kr/kWh<span id="pris-ordning"></span>)</span></h2>
       <div class="legend"><span><i class="sw" style="background:var(--band);outline:1px solid var(--ring)"></i>Natt/helg-tariff (lavere nettleie)</span></div>
@@ -228,28 +277,24 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
   </section>
 
   <section class="grid">
-    <div class="card wide" id="innst">
-      <h2>Strømavtale og støtte</h2>
-      <div class="sub" id="innst-naa">laster …</div>
-      <details id="innst-detaljer"><summary>Endre strømavtale og støtteordning</summary>
-        <p style="margin:8px 0">Hver rad gjelder fra og med datoen til neste rad tar over. Endringer regnes også bakover,
-          så legg inn hele historikken fra strømleverandøren. Påslag og fastbeløp med mva, slik de står på fakturaen.</p>
-        <h2 style="margin-top:14px">Støtteordning</h2>
-        <div class="rediger-wrap" id="in-ordninger"></div>
-        <div class="knapper"><button type="button" data-legg="ordninger">Legg til periode</button></div>
-        <h2 style="margin-top:14px">Strømavtale</h2>
-        <div class="rediger-wrap" id="in-avtaler"></div>
-        <div class="knapper"><button type="button" data-legg="avtaler">Legg til avtale</button></div>
-        <div class="knapper" style="margin-top:16px">
-          <button type="button" class="valgt" id="in-lagre">Lagre</button>
-          <button type="button" id="in-angre">Angre endringer</button>
-          <button type="button" id="in-tilbake" title="Slett det som er lagret her og bruk verdiene i config.toml">Tilbakestill til config.toml</button>
-          <span id="in-status" class="sub"></span>
-        </div>
-      </details>
-    </div>
+    <div class="card"><h2>Månedens døgnmakser</h2><div id="maaned"></div></div>
+    <div class="card"><h2>Fasestrøm</h2><div id="faser"></div></div>
   </section>
 
+  <section class="grid">
+    <div class="card wide" id="temp-kort">
+      <h2>Døgnforbruk og utetemperatur <span class="muted" style="font-weight:400">(uten elbil)</span></h2>
+      <div class="legend"><span><i class="sw" style="background:var(--s1);border-radius:50%;width:9px;height:9px"></i>Uten vedfyring</span>
+        <span><i class="sw" style="background:var(--s3);border-radius:50%;width:9px;height:9px"></i>Vedfyring</span>
+        <span id="temp-linje-leg"><i class="sw" style="height:0;border-top:2px dashed var(--ink-2);width:14px"></i>Trend</span></div>
+      <div id="chart-temp"></div>
+      <p class="sub" id="temp-tekst" style="margin:6px 0 0"></p>
+      <details><summary>Vis som tabell</summary><div id="tab-temp"></div></details>
+    </div>
+  </section>
+  </div>
+
+  <div class="fane" id="fane-klima" hidden>
   <section class="grid">
     <div class="card wide" id="vp">
       <h2>Varmepumpe <span class="muted" style="font-weight:400" id="vp-navn"></span></h2>
@@ -278,21 +323,31 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
             <span id="vp-prog-status" class="sub"></span></div>
         </details>
       </div>
-      <div class="sub" id="vp-naa">laster …</div>
+      <div class="sub" id="vp-tom" hidden>Ikke tilkoblet ennå. <a href="#oppsett">Koble til under Oppsett</a>.</div>
       <div id="vp-kost"></div>
-      <details id="vp-detaljer"><summary id="vp-summary">Koble til MELCloud Home</summary>
-        <p style="margin:8px 0">Logg inn med kontoen fra MELCloud Home-appen. Innloggingen testes før den lagres på
-          serveren (i <code>.env</code>), og passordet vises aldri igjen.</p>
-        <form id="vp-skjema" autocomplete="on">
-          <label class="felt">E-post <input type="email" id="vp-bruker" name="username" autocomplete="username" required></label>
-          <label class="felt">Passord <input type="password" id="vp-passord" name="password" autocomplete="current-password" required></label>
-          <div class="knapper">
-            <button type="submit" class="valgt" id="vp-lagre">Koble til</button>
-            <button type="button" id="vp-fjern" hidden>Fjern innlogging</button>
-            <span id="vp-status" class="sub"></span>
-          </div>
-        </form>
-      </details>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card wide" id="kort-vifte" hidden>
+      <h2>Ventilasjon i kjelleren <span class="modus" id="vf-auto-merke"></span></h2>
+      <div id="vifte"></div>
+      <div id="vf-styring">
+        <div class="knapper"><button type="button" id="vf-auto" title="Følg rådet ut fra fukten inne og ute">Automatikk</button>
+          <span class="sub" id="vf-status"></span></div>
+        <div class="rad"><span class="rad-t">Modus</span><span class="seg" id="vf-modus" role="group" aria-label="Modus">
+          <button type="button" data-v="varmegjenvinning">Gjenvinning</button>
+          <button type="button" data-v="ventilasjon">Ventilasjon</button>
+          <button type="button" data-v="tilluft">Tilluft</button></span></div>
+        <div class="rad"><span class="rad-t">Styrke</span><span class="seg" id="vf-hast" role="group" aria-label="Styrke">
+          <button type="button" data-v="lav">Lav</button>
+          <button type="button" data-v="middels">Middels</button>
+          <button type="button" data-v="høy">Høy</button></span></div>
+        <div class="rad"><label class="rad-t" for="vf-tid">Manuelt i</label>
+          <select id="vf-tid"><option value="1">1 time</option><option value="4" selected>4 timer</option><option value="12">12 timer</option>
+            <option value="24">1 døgn</option><option value="168">1 uke</option><option value="">til jeg slår på automatikken</option></select></div>
+      </div>
+      <div id="vf-logg"></div>
     </div>
   </section>
 
@@ -307,6 +362,62 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
         <details><summary>Vis som tabell</summary><div class="rediger-wrap" id="tab-fukt"></div></details>
       </div>
       <div class="sub" id="fu-naa">laster …</div>
+    </div>
+  </section>
+  </div>
+
+  <div class="fane" id="fane-vann" hidden>
+  <section class="grid">
+    <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div><div id="bereder-kost"></div></div>
+    <div class="card" id="kort-basseng" hidden><h2>Basseng</h2><div id="basseng"></div><div id="basseng-kost"></div></div>
+  </section>
+  <p class="sub" id="vann-tom" hidden>Ingen bereder eller basseng er satt opp.</p>
+  </div>
+
+  <div class="fane" id="fane-oppsett" hidden>
+  <section class="grid">
+    <div class="card wide" id="innst">
+      <h2>Strømavtale og støtte</h2>
+      <div class="sub" id="innst-naa">laster …</div>
+      <details id="innst-detaljer"><summary>Endre strømavtale og støtteordning</summary>
+        <p style="margin:8px 0">Hver rad gjelder fra og med datoen til neste rad tar over. Endringer regnes også bakover,
+          så legg inn hele historikken fra strømleverandøren. Påslag og fastbeløp med mva, slik de står på fakturaen.</p>
+        <h2 style="margin-top:14px">Støtteordning</h2>
+        <div class="rediger-wrap" id="in-ordninger"></div>
+        <div class="knapper"><button type="button" data-legg="ordninger">Legg til periode</button></div>
+        <h2 style="margin-top:14px">Strømavtale</h2>
+        <div class="rediger-wrap" id="in-avtaler"></div>
+        <div class="knapper"><button type="button" data-legg="avtaler">Legg til avtale</button></div>
+        <div class="knapper" style="margin-top:16px">
+          <button type="button" class="valgt" id="in-lagre">Lagre</button>
+          <button type="button" id="in-angre">Angre endringer</button>
+          <button type="button" id="in-tilbake" title="Slett det som er lagret her og bruk verdiene i config.toml">Tilbakestill til config.toml</button>
+          <span id="in-status" class="sub"></span>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card wide">
+      <h2>Tilkoblinger</h2>
+      <h3>Varmepumpe (MELCloud Home)</h3>
+      <div class="sub" id="vp-naa">laster …</div>
+      <details id="vp-detaljer"><summary id="vp-summary">Koble til MELCloud Home</summary>
+        <p style="margin:8px 0">Logg inn med kontoen fra MELCloud Home-appen. Innloggingen testes før den lagres på
+          serveren (i <code>.env</code>), og passordet vises aldri igjen.</p>
+        <form id="vp-skjema" autocomplete="on">
+          <label class="felt">E-post <input type="email" id="vp-bruker" name="username" autocomplete="username" required></label>
+          <label class="felt">Passord <input type="password" id="vp-passord" name="password" autocomplete="current-password" required></label>
+          <div class="knapper">
+            <button type="submit" class="valgt" id="vp-lagre">Koble til</button>
+            <button type="button" id="vp-fjern" hidden>Fjern innlogging</button>
+            <span id="vp-status" class="sub"></span>
+          </div>
+        </form>
+      </details>
+      <h3>Luftfukter og avfukter (Smart Life)</h3>
+      <div class="sub" id="fu-kobling"></div>
       <details id="fu-detaljer"><summary id="fu-summary">Koble til Smart Life</summary>
         <ol style="margin:8px 0;padding-left:20px">
           <li>Legg apparatene i <b>Smart Life</b>-appen (Wilfa-apparater må fjernes fra WiLife og legges til på nytt der).</li>
@@ -330,15 +441,9 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
   </section>
 
   <section class="grid">
-    <div class="card"><h2>Månedens døgnmakser</h2><div id="maaned"></div></div>
-    <div class="card"><h2>Lader</h2><div id="lader-detaljer"></div></div>
-    <div class="card" id="kort-bil" hidden><h2>Bilen</h2><div id="bil"></div></div>
-    <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div><div id="bereder-kost"></div></div>
-    <div class="card" id="kort-vifte" hidden><h2>Ventilasjon i kjelleren</h2><div id="vifte"></div></div>
-    <div class="card" id="kort-basseng" hidden><h2>Basseng</h2><div id="basseng"></div><div id="basseng-kost"></div></div>
-    <div class="card"><h2>Fasestrøm</h2><div id="faser"></div></div>
-    <div class="card"><h2>Datakilder</h2><div id="kilder"></div></div>
+    <div class="card wide"><h2>Datakilder</h2><div id="kilder"></div></div>
   </section>
+  </div>
 </main>
 <div class="tip" id="tip"></div>
 
@@ -408,10 +513,18 @@ function tabell(kolonner, rader) {
     rader.map(r => `<tr>${kolonner.map(k => `<td class="${k.n ? "n" : ""}">${k.v(r)}</td>`).join("")}</tr>`).join("") + "</table>";
 }
 
+// Bytt innhold uten å lukke <details> som er åpne (siden tegnes på nytt hvert 10. sekund).
+function sett(el, html) {
+  if (el._html === html) return;
+  const aapne = [...el.querySelectorAll("details")].map(x => x.open);
+  el.innerHTML = el._html = html;
+  el.querySelectorAll("details").forEach((x, i) => { x.open = !!aapne[i]; });
+}
+
 let sist = null;
 function tegn(d) {
   sist = d;
-  $("tid").textContent = new Date(d.tid).toLocaleString("nb-NO", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  $("tid").textContent = new Date(d.tid).toLocaleString("nb-NO", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const t = d.tariff_naa;
   const o = t.ordning || {};
   $("pris-ordning").textContent = o.ordning === "norgespris" ? ` – du betaler Norgespris, ${nf(o.pris * 100, 0)} øre`
@@ -424,10 +537,6 @@ function tegn(d) {
     $("hus-sub").innerHTML = `Uten elbil ${nf(n.grunnlast_w / 1000, 2)} kW` + (n.fersk ? "" : ` · <span class="err">gammel måling (${siden(n.mottatt)})</span>`);
   }
   const l = d.lader;
-  if (l) {
-    $("lader").innerHTML = `${nf(l.effekt_w / 1000, 1)} <small>kW</small>`;
-    $("lader-sub").textContent = l.modus_tekst + (l.modus === 3 && l.strom_satt ? ` · ${nf(l.strom_satt, 0)} A` : "");
-  }
 
   const m = d.maaned, tak = m.tak_idag;
   if (d.time) {
@@ -448,7 +557,7 @@ function tegn(d) {
     ? `<div class="alarm"><b>${ev.kan_rekkes ? `Kutt ca. ${nf(ev.kutt_kw, 1)} kW de neste ${Math.round(ev.rest_min)} min` : "Timen ligger an til å øke kapasitetstrinnet"}</b><br>` +
       `Timen ligger an til ${nf(ev.prognose, 1)} kWh. Grensen er ${nf(ev.grense, 1)} kWh; over den går nettleien opp til trinn ${ev.nytt_trinn}` +
       (ev.ekstra_kr ? ` (+${nf(ev.ekstra_kr, 0)} kr/mnd)` : "") + `. Huset bruker ${nf(ev.last_kw, 1)} kW` +
-      (ev.lad_naa ? `, med elbilen på «Lad nå». Trykk «Automatisk» under Ladestyring for å la effektvakta styre bilen.` :
+      (ev.lad_naa ? `, med elbilen på «Lad nå». Trykk «Automatisk» under Bil for å la effektvakta styre bilen.` :
        ev.lader_kw > 0.1 ? " utenom elbilen, som styres ned automatisk." : ".") + `</div>`
     : "";
 
@@ -503,20 +612,19 @@ function tegn(d) {
 
   // Måned
   const topp = new Set(m.topp3.map(x => x.dato));
-  $("maaned").innerHTML = (tak ? `<p style="margin:0 0 8px">Tak for timeforbruk i dag: <b>${nf(tak.sikkert, 1)} kWh</b> (sikkert)` +
+  const mndKol = [{ t: "Dato", v: x => (topp.has(x.dato) ? "<b>" : "") + new Date(x.dato).toLocaleDateString("nb-NO", { weekday: "short", day: "numeric", month: "short" }) + (topp.has(x.dato) ? "</b>" : "") },
+    { t: "Kl.", n: 1, v: x => String(x.time).padStart(2, "0") },
+    { t: "kWh", n: 1, v: x => (topp.has(x.dato) ? "<b>" : "") + nf(x.kwh, 2) + (topp.has(x.dato) ? "</b>" : "") },
+    { t: "Kilde", v: x => `<span class="muted">${KILDE[x.kilde] || ""}</span>` }];
+  sett($("maaned"), (tak ? `<p style="margin:0 0 8px">Tak for timeforbruk i dag: <b>${nf(tak.sikkert, 1)} kWh</b> (sikkert)` +
       (tak.gitt_toppene > tak.sikkert ? `, opptil ${nf(tak.gitt_toppene, 1)} kWh gitt toppene så langt` : "") + `.</p>` : "") +
-    tabell([{ t: "Dato", v: x => (topp.has(x.dato) ? "<b>" : "") + new Date(x.dato).toLocaleDateString("nb-NO", { weekday: "short", day: "numeric", month: "short" }) + (topp.has(x.dato) ? "</b>" : "") },
-            { t: "Kl.", n: 1, v: x => String(x.time).padStart(2, "0") },
-            { t: "kWh", n: 1, v: x => (topp.has(x.dato) ? "<b>" : "") + nf(x.kwh, 2) + (topp.has(x.dato) ? "</b>" : "") },
-            { t: "Kilde", v: x => `<span class="muted">${KILDE[x.kilde] || ""}</span>` }],
-           [...m.dognmaks].reverse()) + `<p class="muted" style="margin:6px 0 0">Uthevet = de tre som teller.</p>`;
+    `<div class="label">De tre som teller</div>` + tabell(mndKol, m.dognmaks.filter(x => topp.has(x.dato)).sort((a, b) => b.kwh - a.kwh)) +
+    `<details><summary>Alle døgn denne måneden</summary>` + tabell(mndKol, [...m.dognmaks].reverse()) + `</details>`);
 
   // Lader
   const ins = d.installasjon || {};
-  let lh = l ? tabell([{ t: "", v: r => r[0] }, { t: "", v: r => r[1] }], [
-    ["Status", esc(l.modus_tekst) + (l.final_stop ? " (pauset)" : "")],
+  let lh = l ? `<div class="big" style="font-size:22px">${nf(l.effekt_w / 1000, 1)} <small>kW · ${esc(l.modus_tekst.toLowerCase())}${l.final_stop ? " (pauset)" : ""}</small></div>` + tabell([{ t: "", v: r => r[0] }, { t: "", v: r => r[1] }], [
     ["Tilkoblet nett", l.online ? "Ja" : `<span class="err">Nei</span>`],
-    ["Effekt", `${nf(l.effekt_w / 1000, 2)} kW`],
     ["Strøm satt", l.strom_satt == null ? "–" : `${nf(l.strom_satt, 0)} A (min ${nf(l.min_strom, 0)}, maks ${nf(l.maks_strom, 0)})`],
     ["Denne økta", l.okt_kwh == null ? "–" : `${nf(l.okt_kwh, 2)} kWh`],
     ["Lademodus", ins.modus === 0 ? "Standard" : ins.modus === 1 ? "Planlagt" : ins.modus === 2 ? "APM" : "–"],
@@ -541,12 +649,68 @@ function tegn(d) {
   tegnShelly("bereder", d.bereder);
   tegnShelly("basseng", d.basseng);
 
+  $("vann-tom").hidden = !!(d.bereder || d.basseng);
+  tegnOversikt(d);
+
   // Kilder
-  const NAVN = { tibber: "Tibber Pulse", zaptec: "Zaptec", priser: "Spotpriser", elvia: "Elvia", varmepumpe: "Varmepumpe", tuya: "Luftfukting (lokalt)", bereder: "Bereder (Shelly)", basseng: "Basseng (Shelly)", bil: "Bil (OBD)", vifte: "Ventilasjon (Flexit)", vaer: "Værvarsel" };
+  const NAVN = KILDENAVN;
   $("kilder").innerHTML = tabell([
     { t: "Kilde", v: ([k, v]) => `<span style="display:inline-flex;align-items:center;gap:6px"><i class="dot" style="background:${v.feil ? "var(--crit)" : v.sist_ok ? "var(--good)" : "var(--muted)"}"></i>${NAVN[k]}</span>` },
     { t: "Sist OK", v: ([k, v]) => siden(v.sist_ok) + (v.info ? `<br><span class="muted">${esc(v.info)}</span>` : "") + (v.feil ? `<br><span class="err">${esc(v.feil)}</span>` : "") }],
     Object.entries(d.kilder));
+}
+
+const KILDENAVN = {tibber: "Tibber Pulse", zaptec: "Zaptec", priser: "Spotpriser", elvia: "Elvia", varmepumpe: "Varmepumpe", tuya: "Luftfukting (lokalt)", bereder: "Bereder (Shelly)", basseng: "Basseng (Shelly)", bil: "Bil (OBD)", vifte: "Ventilasjon (Flexit)", vaer: "Værvarsel" };
+
+// Oversikt: det som trenger oppmerksomhet, og én flis per ting med lenke til fanen.
+const stor = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+function merknader(d) {
+  const ut = [], ny = (fane, tekst, alvor) => ut.push({ fane, tekst, alvor: !!alvor }), v = d.vifte, st = d.styring || {};
+  if (st.feil) ny("bil", `Ladestyringen: ${st.feil}`, true);
+  (st.advarsler || []).forEach(a => ny("bil", a));
+  for (const [k, navn] of [["bereder", "Berederen"], ["basseng", "Bassenget"]]) {
+    const b = d[k]; if (!b) continue;
+    if (!b.rele) ny("vann", `${navn} er uten strøm: releet er av`, true);
+    else if (k === "basseng" && !b.aktiv && b.sist_aktiv && Date.now() / 1000 - b.sist_aktiv > 300) ny("vann", `Bassenget har stoppet. Sist i gang ${siden(b.sist_aktiv)}`, true);
+  }
+  if (v) {
+    if (!v.paa) ny("klima", "Ventilasjonen i kjelleren er slått av", true);
+    else if (v.stoppet) ny("klima", "Ventilasjonen i kjelleren har stoppet", true);
+    if (v.alarm) ny("klima", `Ventilasjonen melder ${v.alarm}`, true);
+    if (v.bytt_filter) ny("klima", "Ventilasjonen trenger nytt eller rengjort filter");
+  }
+  ((d.varmepumpe || {}).enheter || []).forEach(e => { if (e.feil) ny("klima", `Feil på varmepumpen${e.feilkode ? ` (kode ${e.feilkode})` : ""}`, true); });
+  ((d.tuya || {}).enheter || []).forEach(e => {
+    const n = (e.navn || "").trim();
+    if (!e.online) ny("klima", `${n} svarer ikke`);
+    (e.varsler || []).forEach(x => ny("klima", `${n}: ${x}`));
+  });
+  Object.entries(d.kilder || {}).forEach(([k, x]) => { if (x.feil) ny("oppsett", `${KILDENAVN[k] || k}: ${x.feil}`); });
+  return ut;
+}
+function tegnOversikt(d) {
+  const m = merknader(d);
+  sett($("merknader"), m.map(x => `<a class="merknad${x.alvor ? " alvor" : ""}" href="#${x.fane}"><i class="dot"></i><span>${esc(x.tekst)}</span></a>`).join(""));
+  document.querySelectorAll("a[data-fane] .prikk").forEach(p => {
+    const mine = m.filter(x => x.fane === p.parentElement.dataset.fane);
+    p.hidden = !mine.length; p.classList.toggle("alvor", mine.some(x => x.alvor));
+    p.parentElement.title = mine.map(x => x.tekst).join("\n") || (p.parentElement.dataset.fane === "oppsett" ? "Oppsett" : "");
+  });
+  const f = [], flis = (fane, navn, verdi, under) => f.push(`<a class="flis" href="#${fane}"><span class="label">${navn}</span><b>${verdi}</b><span class="sub">${under || ""}</span></a>`);
+  const st = d.styring || {}, l = d.lader, b = d.bil, pst = b ? b.prosent : st.batteri ? st.batteri.prosent_naa : null;
+  if (l || b) flis("bil", "Bilen", l && l.modus === 3 ? `Lader ${nf(l.effekt_w / 1000, 1)} kW` : pst != null ? `${nf(pst, 0)} %` : esc(l ? l.modus_tekst : "–"),
+    (l && l.modus === 3 && pst != null ? `${nf(pst, 0)} % · ` : "") + esc(stor(st.handling === "pauset" && st.grunn ? st.grunn : st.handling || (l ? l.modus_tekst : ""))));
+  if (sistRegning) { const i = sistRegning.inneverende; flis("strom", `Strøm i ${mndNavn(i.maaned, true).split(" ")[0]}`, kr(i.hittil.sum), `ca. ${kr(i.prognose.sum)} for hele måneden`); }
+  const e = ((d.varmepumpe || {}).enheter || [])[0];
+  if (e) flis("klima", "Varmepumpe", e.rom != null ? `${nf(e.rom, 1)} °C` : "–", e.paa ? `${esc(VP_MODUS[e.modus] || e.modus)}, ønsket ${nf(e.temperatur, 0)} °C` : "Av");
+  const v = d.vifte;
+  if (v) { const rom = v.rom || {}; flis("klima", "Kjelleren", `${nf(rom.fukt ?? v.fukt, 0)} % fukt`,
+    v.paa ? `Vifte: ${esc(v.modus)}, ${esc(v.hastighet)}` + ((v.styring || {}).manuell ? " (manuelt)" : "") : `<span class="err">Vifta er av</span>`); }
+  const w = x => x >= 1000 ? `${nf(x / 1000, 1)} kW` : `${x} W`;
+  if (d.bereder) flis("vann", "Bereder", !d.bereder.rele ? "Uten strøm" : d.bereder.aktiv ? `Varmer ${w(d.bereder.effekt_w)}` : "Varmer ikke", `Sist full ${esc(siden(d.bereder.sist_full))}`);
+  if (d.basseng) flis("vann", "Basseng", !d.basseng.rele ? "Uten strøm" : !d.basseng.aktiv ? "Står stille" : d.basseng.effekt_w > 500 ? "Varmer" : "Går",
+    d.basseng.aktiv ? w(d.basseng.effekt_w) : `Sist i gang ${esc(siden(d.basseng.sist_aktiv))}`);
+  sett($("fliser"), f.join(""));
 }
 
 // Styring
@@ -649,7 +813,7 @@ function tegnBatterivalg(st) {
 }
 async function svarBatterivalg(hev) {
   $("bv-dialog").close();
-  if (location.hash === "#batterivalg") history.replaceState(null, "", location.pathname);
+  if (location.hash === "#batterivalg") history.replaceState(null, "", "#bil");
   try {
     const r = await fetch("api/overstyring", { method: "POST", headers: { "Content-Type": "application/json", "X-Lading": "1" },
                                                body: JSON.stringify({ type: "batteri", hev }) });
@@ -661,7 +825,7 @@ $("bv-hold").addEventListener("click", () => svarBatterivalg(false));
 $("bv-hev").addEventListener("click", () => svarBatterivalg(true));
 $("bv-senere").addEventListener("click", () => {
   $("bv-dialog").close();
-  if (location.hash === "#batterivalg") history.replaceState(null, "", location.pathname);
+  if (location.hash === "#batterivalg") history.replaceState(null, "", "#bil");
 });  // ikke overskriv det brukeren holder på å skrive når statusen oppdateres
 document.querySelectorAll("#st-knapper button, #st-batteri-knapper button").forEach(b => b.addEventListener("click", () => overstyr(b.dataset.type)));
 ["st-prosent", "st-maal"].forEach(id => {
@@ -732,7 +896,7 @@ function tegnRegning(d) {
   note.push(`Prognosen bruker forbruksprofilen de siste ${f.profil_dager} dagene` +
     (tj && tj.timer_justert ? `, justert for værvarselet (${nf(tj.varsel_ute, 1)} °C mot ${nf(tj.ref_ute, 1)} °C i profilperioden, ` +
        `${tj.justering_kwh >= 0 ? "+" : ""}${nf(tj.justering_kwh, 0)} kWh).` : ".") +
-    (harGd ? " Graddager har basis 17 °C og bygger på utetemperaturen fra varmepumpa." : ""));
+    (harGd ? " Graddager har basis 17 °C og bygger på utetemperaturen fra Open-Meteo." : ""));
   const usp = alle.reduce((a, r) => a + (r.prognose ? 0 : r.uten_spot), 0) + h.uten_spot;
   if (usp) note.push(`${usp} timer mangler spotpris, så fordelingen strøm/støtte er usikker der (med Norgespris er totalen likevel riktig).`);
   $("regning-note").textContent = note.join(" ");
@@ -919,7 +1083,7 @@ function vpValg(el, valg, verdi, aktiv = true) {
 function vpTegnSatt() { $("vp-satt").textContent = vpSatt == null ? "–" : `${nf(vpSatt, 1)} °C`; }
 function tegnVarmepumpe(v) {
   const e = v && v.enheter && v.enheter[0];
-  $("vp-styring").hidden = !e;
+  $("vp-styring").hidden = !e; $("vp-tom").hidden = !!e;
   if (!e) { $("vp-navn").textContent = ""; return; }
   vp = e;
   const ev = e.evner;
@@ -1152,19 +1316,50 @@ function tegnVifte(v) {
     ute.temp != null ? `Ute ${nf(ute.temp, 0)} °C og ${nf(ute.rf, 0)} %` : "",
     v.alarm ? `<span class="err">Viften melder ${esc(v.alarm)}</span>` : "",
     v.bytt_filter ? `<span class="err">Filteret bør byttes eller rengjøres</span>` : ""];
-  $("vifte").innerHTML = `<div class="big" style="font-size:22px">${status}</div><div class="sub">${linjer.filter(Boolean).join("<br>")}</div>` +
-    (r ? `<p style="margin:8px 0 0"><b>Råd:</b> ${esc(r.modus)}, ${esc(r.hastighet)} styrke – ${esc(r.grunn)}.` +
-         `<br><span class="muted">${esc(r.grunnlag)}</span></p>` : "");
-  const st = v.styring || {};
-  if (st.modus && st.modus !== "av") {
-    $("vifte").innerHTML += `<p class="sub" style="margin:6px 0 0">Automatisk styring: ${st.modus === "aktiv" ? "på" : "prøvemodus (endrer ingenting)"}` +
-      (st.manuell_til ? ` · venter til ${esc(klokke(st.manuell_til))} etter manuell endring` : "") + `</p>` +
-      ((st.logg || []).length ? `<details><summary>Logg (${st.logg.length} siste)</summary>` + tabell([
-        { t: "Tid", v: x => esc(klokke(x.ts)) },
-        { t: "Hva", v: x => esc(x.handling) + (x.fra || x.til ? `: ${esc(x.fra)} → <b>${esc(x.til)}</b>` : "") },
-        { t: "Hvorfor", v: x => `<span class="muted">${esc(x.grunn)}</span>` }], st.logg) + `</details>` : "");
+  const st = v.styring || {}, auto = st.modus && st.modus !== "av";
+  sett($("vifte"), `<div class="big" style="font-size:22px">${status}</div><div class="sub">${linjer.filter(Boolean).join("<br>")}</div>` +
+    (r ? `<p style="margin:8px 0 0"><b>${auto && !st.manuell ? "Automatikken velger" : "Råd"}:</b> ${esc(r.modus)}, ${esc(r.hastighet)} styrke, fordi ${esc(r.grunn)}.` +
+         `<br><span class="muted">${esc(stor(r.grunnlag))}</span></p>` : ""));
+  $("vf-auto").hidden = !auto;
+  $("vf-auto").classList.toggle("valgt", !st.manuell);
+  $("vf-auto-merke").innerHTML = `<i class="dot" style="background:${!auto ? "var(--muted)" : st.manuell ? "var(--warn)" : "var(--good)"}"></i> ` +
+    (st.manuell || !auto ? "Manuelt" : st.modus === "aktiv" ? "Automatisk" : "Prøvemodus");
+  if (Date.now() > vfHoldTil) {
+    $("vf-modus").querySelectorAll("button").forEach(b => b.classList.toggle("valgt", b.dataset.v === v.modus));
+    $("vf-hast").querySelectorAll("button").forEach(b => b.classList.toggle("valgt", b.dataset.v === v.hastighet));
+    $("vf-status").className = "sub";
+    $("vf-status").textContent = !st.manuell ? "" : st.til_videre ? "Manuelt til du slår på automatikken igjen."
+      : `Manuelt til ${klokke(st.manuell_til)}. Da tar automatikken over igjen.`;
   }
+  $("vf-styring").querySelectorAll(".seg button").forEach(b => b.disabled = !v.paa);
+  sett($("vf-logg"), (st.logg || []).length ? `<details><summary>Logg (${st.logg.length} siste)</summary>` + tabell([
+    { t: "Tid", v: x => esc(klokke(x.ts)) },
+    { t: "Hva", v: x => esc(stor(x.handling)) + (x.til ? `: ${esc(x.fra)} → <b>${esc(x.til)}</b>` : "") },
+    { t: "Hvorfor", v: x => `<span class="muted">${esc(x.grunn)}</span>` }], st.logg) + `</details>` : "");
 }
+let vfHoldTil = 0;
+async function vfSend(body, venter) {
+  const s = $("vf-status"); vfHoldTil = Date.now() + 15000;
+  s.className = "sub"; s.textContent = venter;
+  try {
+    const r = await fetch("api/vifte", { method: "POST", headers: { "Content-Type": "application/json", "X-Lading": "1" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.feil || "HTTP " + r.status);
+    vfHoldTil = 0; if (sist) sist.vifte = d; tegnVifte(d);
+  } catch (e) { vfHoldTil = Date.now() + 8000; s.className = "err"; s.textContent = `Ble ikke endret: ${e.message}`; }
+}
+function vfVelg(modus, hastighet) {
+  const v = sist && sist.vifte; if (!v) return;
+  const tid = $("vf-tid").value;
+  modus = modus || v.modus; hastighet = hastighet || (["lav", "middels", "høy"].includes(v.hastighet) ? v.hastighet : "middels");
+  $("vf-modus").querySelectorAll("button").forEach(b => b.classList.toggle("valgt", b.dataset.v === modus));
+  $("vf-hast").querySelectorAll("button").forEach(b => b.classList.toggle("valgt", b.dataset.v === hastighet));
+  vfSend({ modus, hastighet, timer: tid ? +tid : null }, "Endrer vifta …");
+}
+$("vf-modus").addEventListener("click", e => { const b = e.target.closest("button"); if (b) vfVelg(b.dataset.v, null); });
+$("vf-hast").addEventListener("click", e => { const b = e.target.closest("button"); if (b) vfVelg(null, b.dataset.v); });
+$("vf-tid").addEventListener("change", () => { if (sist && sist.vifte && (sist.vifte.styring || {}).manuell) vfVelg(null, null); });
+$("vf-auto").addEventListener("click", () => vfSend({ auto: true }, "Slår på automatikken …"));
 function tegnBil(b, k) {
   $("kort-bil").hidden = !b && !(k && (k.sist_ok || k.feil));
   if (!b) {
@@ -1194,11 +1389,11 @@ function tegnShelly(navn, b) {
   const status = !b.rele ? `<span class="err">Releet er AV – står uten strøm</span>`
     : b.aktiv ? `${ber ? "Varmer" : "Går"}, ${b.effekt_w >= 1000 ? nf(b.effekt_w / 1000, 1) + " kW" : b.effekt_w + " W"}`
     : ber ? "Varmer ikke" : "Står stille";
-  $(navn).innerHTML = `<div class="big" style="font-size:22px">${status}</div>` +
+  sett($(navn), `<div class="big" style="font-size:22px">${status}</div>` +
     `<div class="sub">${gammel ? `<span class="err">ingen avlesing siden ${esc(siden(b.ts))}</span><br>` : ""}` +
     `I dag ${nf(kwh(t0, Infinity), 1)} kWh · i går ${nf(kwh(t0 - 864e5, t0), 1)} kWh<br>` +
     `Sist ${ber ? "varmet" : "i gang"} ${esc(siden(b.sist_aktiv))}` + (ber ? ` · sist full ${esc(siden(b.sist_full))}` : "") + `</div>` +
-    (ber && b.rele && !b.aktiv ? `<p class="muted" style="margin:6px 0 0">Releet er på; termostaten i berederen bestemmer når den varmer.</p>` : "");
+    (ber && b.rele && !b.aktiv ? `<p class="muted" style="margin:6px 0 0">Releet er på; termostaten i berederen bestemmer når den varmer.</p>` : ""));
 }
 function tegnFukt(t) {
   const enh = (t && t.enheter) || [];
@@ -1228,7 +1423,7 @@ function tegnFukt(t) {
     const sel = q('[data-fu="niva"]');
     if (sel && document.activeElement !== sel) sel.value = e.niva ?? "";
   });
-  $("fu-naa").textContent = enh.length ? "" : "Ingen apparater koblet til ennå.";
+  sett($("fu-naa"), enh.length ? "" : `Ingen apparater koblet til ennå. <a href="#oppsett">Koble til under Oppsett</a>.`);
   if (enh.length) $("fu-summary").textContent = "Koble til på nytt (nye apparater eller nye nøkler)";
   tegnFuktGraf(enh, (t && t.historikk) || {});
 }
@@ -1317,7 +1512,7 @@ let fuPoll = null;
 function fuStatus(html, cls = "sub") { $("fu-status").className = cls; $("fu-status").innerHTML = html; }
 function tegnFuInnlogging(d) {
   const enh = (d.enheter || []).map(e => `${esc(e.navn || e.id)}` + (e.modell ? ` (${esc(e.modell)})` : "") + (e.ip ? "" : " – ikke funnet på nettet")).join(", ");
-  if (!$("fu-enheter").innerHTML) $("fu-naa").innerHTML = d.satt ? `Koblet til: ${enh}` : "Ikke koblet til. Følg stegene under.";
+  $("fu-kobling").innerHTML = d.satt ? `Koblet til: ${enh}` : "Ikke koblet til. Følg stegene under.";
   $("fu-fjern").hidden = !d.satt;
   if (!d.satt && !d.venter) $("fu-detaljer").open = true;
   $("fu-qr").hidden = !d.venter;
@@ -1356,7 +1551,7 @@ function tegnShellyKost(navn, e) {
   const fraDato = new Date(e.fra * 1000).toLocaleDateString("nb-NO", { day: "numeric", month: "long" });
   const m = e.maaneder[e.maaneder.length - 1], sn = e.snitt_maaned, a = e.i_aar;
   const iAar = new Date(e.fra * 1000).getFullYear() === a.aar ? ` <span class="muted">(fra ${fraDato})</span>` : "";
-  boks.innerHTML = `<div class="label" style="margin:12px 0 4px">Kostnad</div>` +
+  sett(boks, `<div class="label" style="margin:12px 0 4px">Kostnad</div>` +
     `<div class="sub">I år <b>${kr(a.sum)}</b>${iAar} · denne måneden <b>${kr(m.sum)}</b>` +
     (sn.dager >= 2 ? `<br>I snitt <b>${kr(sn.sum)}</b> per måned (${nf(sn.kwh, 0)} kWh)` +
       (sn.dager < 60 ? ` <span class="muted">– regnet ut fra ${sn.dager} dager</span>` : "")
@@ -1367,7 +1562,7 @@ function tegnShellyKost(navn, e) {
       { t: "Måned", v: x => mndNavn(x.maaned, true) + (x.delvis ? ` <span class="muted">(fra ${fraDato})</span>` : "") },
       { t: "kWh", n: 1, v: x => nf(x.kwh, 0) }, { t: "Energi", n: 1, v: x => kr(x.energi_kr) },
       { t: "Kapasitet", n: 1, v: x => x.ekstra_kr ? kr(x.ekstra_kr) : "–" }, { t: "Sum", n: 1, v: x => `<b>${kr(x.sum)}</b>` }],
-      [...e.maaneder].reverse()) + `</details>`;
+      [...e.maaneder].reverse()) + `</details>`);
 }
 async function oppdaterRegning() {
   try {
@@ -1376,6 +1571,7 @@ async function oppdaterRegning() {
     sistRegning = await r.json(); tegnRegning(sistRegning);
     tegnShellyKost("bereder", sistRegning.bereder); tegnShellyKost("basseng", sistRegning.basseng);
     tegnShellyKost("vp", sistRegning.varmepumpe);
+    if (sist) tegnOversikt(sist);
   } catch (e) { $("regning-note").innerHTML = `<span class="err">Klarte ikke å hente regningen (${esc(e.message)})</span>`; }
 }
 
@@ -1386,11 +1582,29 @@ async function oppdater() {
     tegn(await r.json());
   } catch (e) { $("tid").innerHTML = `<span class="err">Får ikke kontakt med tjenesten (${esc(e.message)})</span>`; }
 }
+// Faner: adressen bestemmer (#bil, #strom …), så tilbakeknappen og lenker fra varsler virker.
+const FANER = { oversikt: "Oversikt", bil: "Bil", strom: "Strøm", klima: "Klima", vann: "Vann", oppsett: "Oppsett" };
+function visFane() {
+  const h = location.hash.slice(1), fane = h === "batterivalg" ? "bil" : FANER[h] ? h : "oversikt";
+  const byttet = $("fane-" + fane).hidden;
+  Object.keys(FANER).forEach(f => { $("fane-" + f).hidden = f !== fane; });
+  document.querySelectorAll("a[data-fane]").forEach(a => a.dataset.fane === fane ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  $("fane-tittel").textContent = FANER[fane];
+  document.title = fane === "oversikt" ? "Lading" : `${FANER[fane]} · Lading`;
+  skjulTip();
+  // Diagrammene måles mot bredden sin, så de må tegnes når fanen er synlig.
+  if (byttet) { scrollTo(0, 0); tegnAlt(); }
+  if (h === "batterivalg") { bvVis = true; if (sist) tegnStyring(sist.styring); }
+}
+function tegnAlt() { if (sist) tegn(sist); if (sistRegning) tegnRegning(sistRegning); }
+addEventListener("hashchange", visFane);
+visFane();
+
 oppdater();
 setInterval(oppdater, 10000);
 oppdaterRegning();
 setInterval(oppdaterRegning, 60000);
-let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { sist && tegn(sist); sistRegning && tegnRegning(sistRegning); }, 150); });
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(tegnAlt, 150); });
 
 // Installerbar app: service worker (krever https, eller localhost).
 if ("serviceWorker" in navigator && window.isSecureContext) {
