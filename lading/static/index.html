@@ -82,7 +82,7 @@ input[type=number], input[type=date], input[type=text], select { font: inherit; 
 input[type=email], input[type=password] { font: inherit; font-size: 16px; width: 100%; max-width: 320px; padding: 6px 8px;
   display: block; margin-top: 4px; }
 label.felt { display: block; margin: 8px 0; }
-input[type=time] { font: inherit; font-size: 14px; padding: 5px 6px; }
+input[type=time] { font: inherit; font-size: 14px; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); min-height: 34px; }
 .prog-rad { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--grid); }
 .prog-rad .dager { display: inline-flex; gap: 3px; }
 .prog-rad button.dag { padding: 4px 6px; min-width: 36px; font-size: 13px; }
@@ -135,6 +135,10 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .flis:hover { border-color: var(--ink-2); }
 .flis b { display: block; font-size: 18px; font-weight: 650; line-height: 1.25; margin: 2px 0; overflow-wrap: anywhere; }
 .flis .sub { font-size: 13px; line-height: 1.35; }
+.langtur { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin: 12px 0;
+  padding: 10px 14px; border: 1px solid var(--ring); border-radius: 10px; }
+.langtur.paa { border-color: var(--s1); background: var(--band); }
+.langtur .sub { font-size: 14px; }
 .rad { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 10px 0; }
 .rad-t { min-width: 68px; color: var(--ink-2); font-size: 14px; }
 .seg { display: inline-flex; }
@@ -203,6 +207,12 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
       <div class="legend" style="margin-top:4px"><span><i class="sw" style="background:var(--s1)"></i>Planlagt lading</span>
         <span><i class="sw" style="background:var(--band);outline:1px solid var(--ring)"></i>Natt/helg-tariff</span>
         <span><i class="sw" style="background:var(--s2);border-radius:50%;width:8px;height:8px"></i>Har ladet</span></div>
+      <div class="langtur" id="lt">
+        <div><b id="lt-tittel">Langtur</b><div class="sub" id="lt-tekst"></div></div>
+        <div class="knapper" style="margin:0">
+          <label id="lt-tid-felt">Avreise <input type="time" id="lt-tid" aria-label="Avreise for langturen"></label>
+          <button type="button" id="lt-knapp">Lad til 100 %</button></div>
+      </div>
       <div class="knapper" id="st-knapper">
         <button data-type="auto">Automatisk</button>
         <button data-type="lad_naa" title="Full effekt nå, ignorerer kapasitetstaket. Varer til bilen kobles fra.">Lad nå</button>
@@ -228,6 +238,14 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
         </div>
       </dialog>
       <div class="sub" id="st-overstyring"></div>
+      <details id="av-detaljer"><summary id="av-tittel">Avreisetider</summary>
+        <p style="margin:8px 0">Bilen skal være ferdig ladet til dette tidspunktet. Helg gjelder lørdag, søndag og helligdager, også de
+          bevegelige. Er målet ikke nådd, lades det videre så lenge bilen står i laderen.</p>
+        <div class="knapper">
+          <label>Hverdager <input type="time" id="av-hverdag"></label>
+          <label>Helg og helligdager <input type="time" id="av-helg"></label>
+          <button type="button" id="av-lagre">Lagre</button><span class="sub" id="av-status"></span></div>
+      </details>
       <details><summary>Siste beslutninger</summary><div id="st-logg"></div></details>
     </div>
   </section>
@@ -699,7 +717,7 @@ function tegnOversikt(d) {
   const f = [], flis = (fane, navn, verdi, under) => f.push(`<a class="flis" href="#${fane}"><span class="label">${navn}</span><b>${verdi}</b><span class="sub">${under || ""}</span></a>`);
   const st = d.styring || {}, l = d.lader, b = d.bil, pst = b ? b.prosent : st.batteri ? st.batteri.prosent_naa : null;
   if (l || b) flis("bil", "Bilen", l && l.modus === 3 ? `Lader ${nf(l.effekt_w / 1000, 1)} kW` : pst != null ? `${nf(pst, 0)} %` : esc(l ? l.modus_tekst : "–"),
-    (l && l.modus === 3 && pst != null ? `${nf(pst, 0)} % · ` : "") + esc(stor(st.handling === "pauset" && st.grunn ? st.grunn : st.handling || (l ? l.modus_tekst : ""))));
+    (st.langtur ? `Langtur ${dagNavn(st.langtur.avreise)}: 100 %. ` : "") + (l && l.modus === 3 && pst != null ? `${nf(pst, 0)} % · ` : "") + esc(stor(st.handling === "pauset" && st.grunn ? st.grunn : st.handling || (l ? l.modus_tekst : ""))));
   if (sistRegning) { const i = sistRegning.inneverende; flis("strom", `Strøm i ${mndNavn(i.maaned, true).split(" ")[0]}`, kr(i.hittil.sum), `ca. ${kr(i.prognose.sum)} for hele måneden`); }
   const e = ((d.varmepumpe || {}).enheter || [])[0];
   if (e) flis("klima", "Varmepumpe", e.rom != null ? `${nf(e.rom, 1)} °C` : "–", e.paa ? `${esc(VP_MODUS[e.modus] || e.modus)}, ønsket ${nf(e.temperatur, 0)} °C` : "Av");
@@ -743,6 +761,7 @@ function tegnStyring(st) {
       return `<div class="${cls}" title="${tittel}"><div class="blokk"></div>${String(kl).padStart(2, "0")}</div>`;
     }).join("");
   }
+  tegnLangtur(st);
   const o = st.overstyring;
   document.querySelectorAll("#st-knapper button, #st-batteri-knapper button").forEach(b => b.classList.toggle("valgt",
     o ? b.dataset.type === o.type : b.dataset.type === "auto"));
@@ -771,6 +790,53 @@ function tegnStyring(st) {
     : `<p class="muted">Ingen beslutninger ennå.</p>`;
 }
 
+const hm = ts => new Date(ts * 1000).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+function dagNavn(ts) {
+  const d = new Date(ts * 1000), n = new Date(), dager = Math.round((new Date(d).setHours(12, 0, 0, 0) - new Date(n).setHours(12, 0, 0, 0)) / 864e5);
+  const ukedag = d.toLocaleDateString("nb-NO", { weekday: "long" });
+  return dager === 0 ? "i dag" : dager === 1 ? `i morgen (${ukedag})` : ukedag;
+}
+let ltEndret = false;
+function tegnLangtur(st) {
+  const l = st.langtur, e = st.etterslep, neste = st.langtur_neste;
+  $("lt").hidden = !neste; if (!neste) return;
+  $("lt").classList.toggle("paa", !!l || !!e);
+  $("lt-tittel").textContent = e ? `Lader videre til ${nf(e.maal, 0)} %` : l ? `Langtur ${dagNavn(l.avreise)} kl. ${hm(l.avreise)}` : `Langtur ${dagNavn(neste)}?`;
+  $("lt-tekst").textContent = e ? `Målet var ikke nådd til avreise kl. ${hm(e.avreise)}. «Ikke lad i natt» stopper.`
+    : l ? `Bilen lades til ${nf(l.maal, 0)} %. Etterpå gjelder ${nf(st.maal_prosent, 0)} % igjen.` : `Lader til 100 % denne ene gangen, og starter ekstra tidlig.`;
+  $("lt-tid-felt").hidden = !!l || !!e; $("lt-knapp").hidden = !!e;
+  if (!ltEndret && document.activeElement !== $("lt-tid")) $("lt-tid").value = hm(neste);
+  $("lt-knapp").textContent = l ? "Avbryt" : "Lad til 100 %"; $("lt-knapp").classList.toggle("valgt", false);
+  const a = st.avreise_tider;
+  if (a) {
+    $("av-tittel").textContent = `Avreisetider: hverdager ${a.hverdag}, helg og helligdager ${a.helg}`;
+    if (!avEndret) { $("av-hverdag").value = a.hverdag; $("av-helg").value = a.helg; }
+  }
+}
+let avEndret = false;
+async function postJson(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Lading": "1" }, body: JSON.stringify(body) });
+  const d = await r.json(); if (!r.ok) throw new Error(d.feil || "HTTP " + r.status); return d;
+}
+$("lt-tid").addEventListener("input", () => { ltEndret = true; });
+$("lt-knapp").addEventListener("click", async () => {
+  const st = sist && sist.styring; if (!st) return;
+  const paa = !st.langtur, tid = $("lt-tid").value;
+  $("lt-knapp").disabled = true;
+  try {
+    await postJson("api/langtur", paa ? { aktiv: true, avreise: ltEndret && tid ? tid : null } : { aktiv: false });
+    ltEndret = false; setTimeout(oppdater, 1500);
+  } catch (e) { $("lt-tekst").innerHTML = `<span class="err">Ble ikke lagret: ${esc(e.message)}</span>`; }
+  finally { setTimeout(() => { $("lt-knapp").disabled = false; }, 1500); }
+});
+["av-hverdag", "av-helg"].forEach(id => $(id).addEventListener("input", () => { avEndret = true; $("av-status").textContent = ""; }));
+$("av-lagre").addEventListener("click", async () => {
+  const s = $("av-status");
+  try {
+    await postJson("api/avreise", { hverdag: $("av-hverdag").value, helg: $("av-helg").value });
+    avEndret = false; s.className = "status-ok"; s.textContent = "Lagret."; setTimeout(oppdater, 1500);
+  } catch (e) { s.className = "err"; s.textContent = e.message; }
+});
 async function overstyr(type) {
   const body = { type };
   if (type === "timer") body.timer = +$("st-antall").value;
@@ -789,8 +855,8 @@ let batteriEndret = false;
 // «Lade helt opp?»: når målet bare nås ved å heve kapasitetstrinnet, spør vi (én gang per innlagt prosent).
 let bvSpurt = null, bvVis = location.hash === "#batterivalg";
 function tegnBatterivalg(st) {
-  const v = st.batteri_valg, o = st.overstyring, b = st.batteri;
-  if (!v || !o || !b) { if ($("bv-dialog").open) $("bv-dialog").close(); return; }
+  const v = st.batteri_valg, b = st.batteri;
+  if (!v || !b) { if ($("bv-dialog").open) $("bv-dialog").close(); return; }
   const kl = klokke(st.plan.avreise).split(" ").pop();
   if (v.svar !== null) {
     $("st-batteri").innerHTML += v.svar
@@ -806,8 +872,8 @@ function tegnBatterivalg(st) {
     (v.rekker_hevet ? "." : `, og selv da rekker den ikke helt.`) + ` Uten svar holdes grensen.`;
   $("bv-hold").textContent = `Hold grensen (ca. ${v.prosent_under} %)`;
   $("bv-hev").textContent = `Lad til ${nf(v.maal, 0)} % (+${nf(v.ekstra_kr, 0)} kr)`;
-  if ((bvSpurt !== o.satt || bvVis) && !$("bv-dialog").open) {
-    bvSpurt = o.satt; bvVis = false;
+  if ((bvSpurt !== v.satt || bvVis) && !$("bv-dialog").open) {
+    bvSpurt = v.satt; bvVis = false;
     $("bv-dialog").showModal();
   }
 }

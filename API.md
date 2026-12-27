@@ -135,6 +135,22 @@ En ny overstyring erstatter den forrige. Bare én kan gjelde om gangen.
 Svar `200`: `{"overstyring": {"type": "timer", "satt": 1795210000.0, "til": 1795240800.0, "timer": 4}}`.
 For `auto` er svaret `{"overstyring": null}`.
 
+### `POST /api/langtur`: lad til 100 % før neste avreise
+
+`{"aktiv": true}`, eventuelt med egen avreisetid for den dagen: `{"aktiv": true, "avreise": "05:30"}`. Av:
+`{"aktiv": false}`. Gjelder datoen i `styring.langtur_neste` (neste avreise, men minst 3 timer fram), si gjerne
+hvilken dag det er til brukeren. Går tilbake til vanlig mål av seg selv når bilen har kjørt. `pause`, `timer` og
+`batteri` opphever langturen.
+
+- `styring.langtur`: `null` eller `{avreise, maal}`.
+- `styring.etterslep`: `null`, eller `{avreise, maal}` når målet ikke var nådd ved avreise og det lades videre nå
+  (`pause` stopper det).
+
+### `POST /api/avreise`: avreisetider
+
+`{"hverdag": "07:00", "helg": "09:00"}` (én eller begge). Helg gjelder også helligdager. Gjeldende verdier står i
+`styring.avreise_tider`.
+
 ### `GET /api/regning`: strømregning og elbilkostnad
 
 Første kall etter omstart kan ta et par sekunder. Senere kall går raskt.
@@ -404,4 +420,4 @@ eller få strøm uten å være våken. Spør brukeren om prosenten bare når `bi
 - **Utetemperaturen** kommer fra Open-Meteo (analyse for timer som har vært, arkiv bakover til første
   forbruksdata) når posisjonen er satt, ellers fra varmepumpas utedel. Utedelen står skjermet og viser for varmt
   når pumpa ikke går, så `varmepumpe.ute` er ikke alltid riktig.
-- **Faste innstillinger:** modus, avreisetid og normalt antall timer settes i `.env` og krever omstart.
+- **Faste innstillinger:** modus og normalt antall timer settes i `.env` og krever omstart.

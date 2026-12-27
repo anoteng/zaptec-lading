@@ -126,7 +126,10 @@ fastbelop = 0
 [styring]
 modus = "dryrun"
 timer_per_dogn = 6         # ladebehov (timer × vanlig ladefart) før det finnes noen dagers ladehistorikk
-avreise = "07:00"          # ladingen planlegges fra vindu_fra dagen før til avreise
+avreise = "07:00"          # hverdager; ladingen planlegges fra vindu_fra dagen før til avreise
+avreise_helg = ""          # lørdag, søndag og helligdager; tom = som hverdager. Begge kan endres på websiden
+reserve_timer = 1.0        # sett av så mange ekstra ladetimer, så målet nås også om strømmen må skrus ned
+reserve_timer_langtur = 2.0  # det samme når det lades til 100 % før en langtur
 vindu_fra = 12
 ladetime_min_kwh = 1.0     # en time teller som ladet når laderen har levert minst dette
 maks_blokker = 2           # flere separate ladeblokker enn dette gir sammenhengende plan (få stopp)

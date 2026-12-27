@@ -46,6 +46,14 @@ innlogginger og datakilder. En prikk på en fane betyr at noe der bør ses på.
   antall timer eller batteriprosent overstyrer den.
 - **Effektvarsel:** push-varsel mens timen pågår hvis forbruket *utenom* bilen ligger an til å øke
   kapasitetstrinnet. Varselet sier hvor mye som må skrus av, og hvor lenge (se [Varsler](#varsler)).
+- **Langtur:** knappen på websiden lader til 100 % før neste avreise (gjerne med egen avreisetid), denne ene gangen.
+  Planen starter ekstra tidlig, bilen avgjør selv når den er full, og du varsles hvis den ikke er koblet til 10 timer
+  før avreise. Når bilen har kjørt, gjelder det vanlige målet igjen.
+- **Avreisetid** settes på websiden, én for hverdager og én for helg og helligdager (også de bevegelige). 24. og
+  31. desember regnes som vanlige dager. Er målet ikke nådd ved avreise, lades det videre så lenge bilen står i
+  laderen, også på dagtariff, men aldri over effektvakta.
+- **Reserve:** planen setter av en ekstra ladetime (to ved langtur), så målet nås også om strømmen må skrus ned
+  (`reserve_timer`, `reserve_timer_langtur`).
 - **Overstyring fra websiden:**
   - **Lad nå:** full effekt uten trinngrense, til bilen kobles fra.
   - **Ikke lad i natt.**

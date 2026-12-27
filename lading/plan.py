@@ -4,22 +4,70 @@ Planen regnes i kWh: behovet (fra batteriprosent, eller bilens vanlige forbruk) 
 der hver time har plass til taket minus husets vanlige forbruk. Lav effekt over mange nattetimer er derfor
 naturlig. Timene rangeres etter nettleiens energiledd (pri 1) og deretter spotpris (pri 3, bra for nettet).
 «Egendefinert antall timer» velger i stedet et fast antall timer. Effekten i hver time styres av vakta.
+
+Avreisetiden er én for hverdager og én for helg og helligdager (også de bevegelige). Den står i config.toml, men kan
+endres på websiden (innstilling «avreise»). En enkelt dato kan ha sin egen tid («avreise_unntak», brukt av langtur).
 """
 import datetime as dt
 
 from . import tariff
 from .db import DB
 from .regning import spot_per_time
-from .tid import OSLO, lokal
+from .tid import OSLO, helligdager, lokal
+
+
+AVREISE, UNNTAK = "avreise", "avreise_unntak"
+
+
+def _klokkeslett(v, navn: str) -> str:
+    try:
+        t = dt.time.fromisoformat(str(v))
+    except ValueError:
+        raise ValueError(f"{navn} må være et klokkeslett, f.eks. 07:00") from None
+    return f"{t:%H:%M}"
+
+
+def bruk_avreise(cfg: dict, db: DB):
+    """Legg avreisetidene fra websiden inn i cfg (ved oppstart og etter endring)."""
+    sc = cfg["styring"]
+    if "_avreise_standard" not in sc:
+        sc["_avreise_standard"] = {"hverdag": _klokkeslett(sc["avreise"], "avreise"),
+                                   "helg": _klokkeslett(sc.get("avreise_helg") or sc["avreise"], "avreise_helg")}
+    sc["_avreise"] = {**sc["_avreise_standard"], **(db.hent(AVREISE) or {})}
+    sc["_avreise_unntak"] = db.hent(UNNTAK) or {}
+
+
+def lagre_avreise(cfg: dict, db: DB, d: dict) -> dict:
+    ny = {k: _klokkeslett(d[k], n) for k, n in (("hverdag", "Avreise på hverdager"), ("helg", "Avreise i helg")) if k in d}
+    if not ny:
+        raise ValueError("oppgi hverdag og/eller helg")
+    db.lagre(AVREISE, {**(db.hent(AVREISE) or {}), **ny})
+    bruk_avreise(cfg, db)
+    return cfg["styring"]["_avreise"]
+
+
+def sett_unntak(cfg: dict, db: DB, dato: dt.date, tid: str | None):
+    """Egen avreisetid for én dato (None fjerner den). Gamle datoer ryddes bort."""
+    u = {k: v for k, v in (db.hent(UNNTAK) or {}).items() if k >= (dt.date.today() - dt.timedelta(days=1)).isoformat()}
+    u.pop(dato.isoformat(), None)
+    if tid:
+        u[dato.isoformat()] = _klokkeslett(tid, "Avreise")
+    db.lagre(UNNTAK, u)
+    bruk_avreise(cfg, db)
+
+
+def avreise_for(cfg: dict, d: dt.date) -> dt.datetime:
+    sc = cfg["styring"]
+    tider = sc.get("_avreise") or {"hverdag": sc["avreise"], "helg": sc.get("avreise_helg") or sc["avreise"]}
+    fri = d.weekday() >= 5 or d in helligdager(d.year)
+    tid = sc.get("_avreise_unntak", {}).get(d.isoformat()) or tider["helg" if fri else "hverdag"]
+    return dt.datetime.combine(d, dt.time.fromisoformat(tid), OSLO)
 
 
 def vindu(cfg: dict, naa: dt.datetime) -> tuple[dt.datetime, dt.datetime]:
     """(start, avreise) for ladevinduet som pågår eller kommer: fra vindu_fra dagen før til avreise."""
     sc = cfg["styring"]
-    t, m = (int(x) for x in sc["avreise"].split(":"))
-    avreise = naa.replace(hour=t, minute=m, second=0, microsecond=0)
-    if avreise <= naa:
-        avreise += dt.timedelta(days=1)
+    avreise = next(a for a in (avreise_for(cfg, naa.date() + dt.timedelta(days=n)) for n in range(3)) if a > naa)
     start = dt.datetime.combine(avreise.date() - dt.timedelta(days=1), dt.time(sc["vindu_fra"]), OSLO)
     return start, avreise
 
@@ -43,11 +91,13 @@ def kapasitet(cfg: dict, t: int, tak: float | None, profil: dict, fart: float) -
 
 def lag(db: DB, cfg: dict, naa: dt.datetime, antall: int = 0, behov: int | None = None,
         kwh: float | None = None, tak: float | None = None, profil: dict | None = None, fart: float = 0.0,
-        kwh_vindu: float | None = None) -> dict:
+        kwh_vindu: float | None = None, reserve_kwh: float = 0.0) -> dict:
     """Velger ladetimer i vinduet fram til avreise.
 
     - `kwh`: energien bilen trenger fra nå av. Timene fylles i prisrekkefølge til behovet er dekket, med
       forventet plass per time ut fra timetaket `tak` og husets vanlige forbruk `profil` (kWh per klokketime).
+    - `reserve_kwh`: velg timer til så mye mer enn behovet. Ladingen starter da tidligere og er normalt ferdig i god
+      tid, så målet nås også om strømmen må skrus ned underveis. Gjelder ikke for `rekker_ikke`.
     - `kwh_vindu`: som `kwh`, men for hele vinduet; det som allerede er ladet i vinduet trekkes fra.
     - ellers `antall` timer totalt (ladede timer teller med), eller `behov` timer fra nå av.
     """
@@ -70,7 +120,7 @@ def lag(db: DB, cfg: dict, naa: dt.datetime, antall: int = 0, behov: int | None 
         x = {"start": t, "energiledd": energiledd, "lavtariff": lav, "spot": spot.get(t),
              "ladet_kwh": round(ladet.get(t, 0.0), 2), "forbi": t < denne, "valgt": False}
         if kwh is not None and not x["forbi"]:
-            andel = (t + 3600 - naa_ts) / 3600 if t == denne else 1.0
+            andel = max(0.0, min(t + 3600, a_ts) - max(t, naa_ts)) / 3600  # også når avreise er midt i en time
             x["plass_kwh"] = round(kapasitet(cfg, t, tak, profil or {}, fart) * andel, 2)
         timer.append(x)
 
@@ -80,9 +130,10 @@ def lag(db: DB, cfg: dict, naa: dt.datetime, antall: int = 0, behov: int | None 
     pris = lambda x: nokkel(x)[0] * 1000 + nokkel(x)[1]
 
     if kwh is not None:
+        maal_kwh = kwh + reserve_kwh if kwh > 0.05 else kwh
         valgt, sum_kwh = [], 0.0
         for x in sorted(kandidater, key=nokkel):
-            if sum_kwh >= kwh - 0.05:
+            if sum_kwh >= maal_kwh - 0.05:
                 break
             if x["plass_kwh"] > 0:
                 valgt.append(x)
@@ -95,7 +146,7 @@ def lag(db: DB, cfg: dict, naa: dt.datetime, antall: int = 0, behov: int | None 
                 for j in range(i, len(kandidater)):
                     tot += kandidater[j]["plass_kwh"]
                     kost += pris(kandidater[j]) * kandidater[j]["plass_kwh"]
-                    if tot >= kwh - 0.05:
+                    if tot >= maal_kwh - 0.05:
                         if beste is None or kost < beste[0]:
                             beste = (kost, [x for x in kandidater[i:j + 1] if x["plass_kwh"] > 0])
                         break

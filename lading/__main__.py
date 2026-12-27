@@ -6,7 +6,7 @@ import signal
 
 import aiohttp
 
-from . import avtale, bil, config, effektvarsel, elvia, klima, priser, shelly, styring, tibber, tuya, varmepumpe, varsel, vifte, web, zaptec
+from . import avtale, bil, config, effektvarsel, elvia, klima, plan, priser, shelly, styring, tibber, tuya, varmepumpe, varsel, vifte, web, zaptec
 from .db import DB
 from .tilstand import Tilstand
 
@@ -16,6 +16,7 @@ log = logging.getLogger("lading")
 async def main(cfg: dict):
     db = DB(cfg["db"]["sti"])
     avtale.bruk(cfg, db)  # strømavtale og støtteordning lagret fra websiden
+    plan.bruk_avreise(cfg, db)
     tilstand = Tilstand()
     timeout = aiohttp.ClientTimeout(total=120)
     async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "lading/0.1"}) as http:

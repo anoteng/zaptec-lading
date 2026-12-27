@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import avtale, bil, elbil, regning, status, styring, tuya, varmepumpe, vifte
+from . import avtale, bil, elbil, plan, regning, status, styring, tuya, varmepumpe, vifte
 from .db import DB
 from .tilstand import Tilstand
 
@@ -82,6 +82,36 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
         log.info("overstyring: %s", o or "auto")
         tilstand.styr_naa.set()
         return web.json_response({"overstyring": o})
+
+    async def api_langtur(req: web.Request):
+        """{"aktiv": true, "avreise": "05:30" (valgfri)} eller {"aktiv": false}."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict) or not isinstance(d.get("aktiv"), bool):
+                raise ValueError("aktiv må være true eller false")
+            l = styring.sett_langtur(db, cfg, d["aktiv"], d.get("avreise") or None)
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        log.info("langtur: %s", l or "av")
+        tilstand.styr_naa.set()
+        return web.json_response({"langtur": l})
+
+    async def api_avreise(req: web.Request):
+        """{"hverdag": "07:00", "helg": "09:00"} (én eller begge)."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict):
+                raise ValueError("forventet et JSON-objekt")
+            ut = plan.lagre_avreise(cfg, db, d)
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        log.info("avreisetider: %s", ut)
+        tilstand.styr_naa.set()
+        return web.json_response({"avreise": ut})
 
     async def api_regning(_):
         data = {**regning.bygg(db, cfg, tilstand), "elbil": {**elbil.bygg(db, cfg, tilstand), "forbruk": bil.forbruk(db, cfg)},
@@ -262,6 +292,8 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
     app.router.add_get("/api/status", api_status)
     app.router.add_get("/api/regning", api_regning)
     app.router.add_post("/api/overstyring", api_overstyring)
+    app.router.add_post("/api/langtur", api_langtur)
+    app.router.add_post("/api/avreise", api_avreise)
     app.router.add_get("/api/innstillinger", api_innstillinger)
     app.router.add_post("/api/innstillinger", api_innstillinger_lagre)
     app.router.add_get("/api/varmepumpe/innlogging", api_vp_innlogging)
