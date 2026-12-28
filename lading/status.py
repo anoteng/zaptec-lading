@@ -3,7 +3,7 @@ import datetime as dt
 import math
 import time
 
-from . import klima, shelly, tariff, tuya, vifte
+from . import ferie, klima, shelly, tariff, tuya, vifte
 from .avtale import kwh_pris, ordning
 from .db import DB
 from .tid import dognstart, lokal, maanedstart, naa, time_av
@@ -153,6 +153,7 @@ def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
         "priser": priser(db, cfg, dognstart(idag), dognstart(idag + dt.timedelta(days=2))),
         "timer": timer,
         "varmepumpe": tilstand.varmepumpe,
+        "ferie": {**f, "aktiv": f["fra"] <= ts} if (f := ferie.hent(db, ts)) else None,
         "bil": tilstand.bil,
         "vifte": {**tilstand.vifte, "historikk": vifte.historikk(db, time_av(ts) + 3600)} if tilstand.vifte else None,
         "tuya": {**tilstand.tuya, "historikk": tuya.historikk(db, time_av(ts) + 3600)} if tilstand.tuya else None,

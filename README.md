@@ -385,7 +385,7 @@ timesnitt (`time_fukt`).
 Står berederen eller bassenget/spaen bak et Shelly-rele med effektmåling (f.eks. Shelly 1PM Gen4 eller Pro 1PM,
 Gen2 eller nyere), leser tjenesten effekt og energi lokalt hvert 10. sekund. Den lagrer energi og minutter i gang
 per time (`time_shelly`), og når apparatet sist gikk. For berederen også når den sist var full, det vil si at releet
-står på, men termostaten har slått av elementet. Tjenesten slår **aldri** releene av eller på, men sender varsel
+står på, men termostaten har slått av elementet. Tjenesten slår ikke releene (unntatt berederens i [feriemodus](#feriemodus)), men sender varsel
 hvis et rele går av eller en Shelly ikke har svart på 10 minutter, siden apparatet da står uten strøm.
 For bassenget, der pumpa alltid går, varsles det også når releet er på, men pumpa har stått stille i 5 minutter
 (f.eks. feilkode E02 på spaen), og når den går igjen.
@@ -396,6 +396,20 @@ For bassenget, der pumpa alltid går, varsles det også når releet er på, men 
    Endringen tar først effekt etter en omstart av Shellyen.
 3. Sett `LADING_BEREDER_ADRESSE` / `LADING_BASSENG_ADRESSE` og `SHELLY_PASSORD` (brukeren er `admin`, samme passord
    på alle) i `.env`, og start tjenesten på nytt.
+
+## Feriemodus
+
+På Oversikt kan dere legge inn når dere drar og er hjemme igjen. Da:
+
+- **varmer berederen bare på natt- og helgetariff.** Tjenesten slår av Shelly-releet når dagtariffen starter, og gir
+  samtidig Shellyen beskjed om å slå på igjen av seg selv (`toggle_after`), så det skjer også om tjenesten eller
+  nettet er nede. Tanken varmes helt opp hver natt. Slår noen berederen på i mellomtiden, får den stå på til neste
+  dag. Mangler Shellyen timeren, slås berederen på igjen med en gang. Bassengets rele slås aldri.
+- **kan varmepumpa senkes** (valgfritt), med oppvarming før hjemkomst. Bare termostat og ukeprogram; ukeprogrammet
+  slås på når dere er hjemme.
+- **regnes det ut om bassenget bør skrus ned**, fra målt forbruk mot utetemperatur og værvarselet. Vannmengde og
+  effekt settes under `[basseng]` i `config.toml`. Svaret er et spenn, siden målinger ved én vanntemperatur ikke
+  viser nøyaktig hvor mye tapet faller når vannet blir kaldere.
 
 ## Ventilasjonsvifte (Flexit Roomie / Blauberg Vento)
 
@@ -552,6 +566,7 @@ lading/
   tuya.py       luftfukter og avfukter lokalt (Tuya/Smart Life)
   shelly.py     bereder og basseng bak Shelly-releer (bare avlesing og varsel)
   bil.py        batteriprosent fra OBD2-modulen i bilen (bil/ampera-soc.yaml, ESPHome)
+  ferie.py      feriemodus: bereder på nattariff, senket varmepumpe og bassengberegning
   vifte.py      ventilasjonsvifte (Flexit Roomie / Blauberg Vento) lokalt over UDP, varsler og fuktråd
   klima.py      utetemperatur, vedfyring, graddager, temperaturmodell og værvarsel
   varsel.py     push-varsler via ntfy (python -m lading.varsel sender et testvarsel)

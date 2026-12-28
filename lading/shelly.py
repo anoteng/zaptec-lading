@@ -1,8 +1,12 @@
 """Shelly-releer med effektmåling (Gen2 eller nyere), lest lokalt: varmtvannsbereder og basseng/utekontakt.
 
 Bare avlesing: effekt, energi per time og når apparatet sist trakk strøm. For berederen også når den sist var full
-(releet på, men termostaten har slått av varmeelementet). Tjenesten slår aldri releene av eller på, men varsler
-hvis et rele går av eller en Shelly slutter å svare, siden apparatet da står uten strøm.
+(releet på, men termostaten har slått av varmeelementet). Tjenesten varsler hvis et rele går av eller en Shelly
+slutter å svare, siden apparatet da står uten strøm.
+
+Bassengets rele slås aldri av eller på herfra. Berederens slås av på dagtariff i feriemodus (ferie.py), og bare da:
+kommandoen har alltid med toggle_after, så Shellyen slår på igjen av seg selv når natt-tariffen starter, også om
+tjenesten er nede. Slår noen den på i mellomtiden, får den stå på til neste dag. Er den slått av av andre, røres den ikke.
 """
 import asyncio
 import contextlib
@@ -12,7 +16,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from . import varsel
+from . import ferie, varsel
 from .db import DB
 from .tid import time_av
 from .tilstand import Tilstand
@@ -24,6 +28,7 @@ FULL_W = 20             # berederen: under dette, med releet på, har termostate
 FULL_ETTER_SEK = 300    # … så lenge, etter en oppvarming, før tanken regnes som full
 BORTE_VARSEL_SEK = 600  # varsle når en Shelly ikke har svart på så lenge
 HISTORIKK_TIMER = 48
+FERIE_MIN_SEK = 900     # ikke slå av berederen for kortere tid enn dette
 
 
 @dataclass(frozen=True)
@@ -45,7 +50,7 @@ class Rele:
         self.adresse = cfg[t.navn]["adresse"].strip().rstrip("/")
         if self.adresse and "://" not in self.adresse:
             self.adresse = "http://" + self.adresse
-        self.db, self.tilstand = db, tilstand
+        self.cfg, self.db, self.tilstand = cfg, db, tilstand
         self.kilde = tilstand.kilder[t.navn]
         self.nokkel = "shelly_" + t.navn
         self.lagret = db.hent(self.nokkel, {})  # sist_aktiv, sist_full, rele, borte_varslet
@@ -59,6 +64,56 @@ class Rele:
                 raise RuntimeError("Shellyen krever passord (SHELLY_PASSORD i .env mangler eller er feil)")
             r.raise_for_status()
             return await r.json(content_type=None)
+
+    async def _sett_bereder(self, http: aiohttp.ClientSession, paa: bool, slaa_paa_etter: float | None = None):
+        """Eneste stedet et rele slås. Bare berederen, og «av» krever at Shellyen selv slår på igjen etterpå."""
+        if self.t.navn != "bereder" or (not paa and not slaa_paa_etter):
+            raise RuntimeError("releet skal ikke slås av herfra")
+        body = {"id": 0, "on": paa, **({} if paa else {"toggle_after": round(slaa_paa_etter)})}
+        async with http.post(f"{self.adresse}/rpc/Switch.Set", json=body) as r:
+            r.raise_for_status()
+
+    async def _ferie(self, http: aiohttp.ClientSession, ts: float, s: dict):
+        """Feriemodus for berederen: av på dagtariff, på ellers."""
+        if self.t.navn != "bereder":
+            return
+        l, rele = self.lagret, bool(s.get("output"))
+        f = ferie.aktiv(self.db, ts)
+        til = ferie.av_til(self.cfg, f, ts) if f else None
+        if l.get("ferie_av_til"):  # vi har slått den av
+            siden = ts - l["ferie_av_ts"]
+            if rele:
+                if siden < 60:
+                    return
+                if til and ts < l["ferie_av_til"] - 120:
+                    l["ferie_hopp_til"] = l["ferie_av_til"]
+                    log.info("berederen er slått på av noen andre; lar den stå på til neste dag")
+                l.pop("ferie_av_til"), l.pop("ferie_feil", None)
+                self.db.lagre(self.nokkel, l)
+                return
+            uten_timer = siden > 15 and "timer_duration" not in s
+            if til and ts < l["ferie_av_til"] and not uten_timer:
+                return
+            if uten_timer and til:
+                l["ferie_hopp_til"] = l["ferie_av_til"]  # uten sikring i Shellyen lar vi den heller stå på
+                log.warning("berederen: Shellyen har ingen timer for å slå på igjen; slår på nå")
+            if ts > l["ferie_av_til"] + 600 and not l.get("ferie_feil"):
+                l["ferie_feil"] = ts
+                self.db.lagre(self.nokkel, l)
+                await varsel.send("Berederen ble ikke slått på igjen", "Den var av på dagtariff (feriemodus), men releet er "
+                                  "fortsatt av. Slå den på i Google Home.", "high", "warning", lenke_til="#vann")
+            await self._sett_bereder(http, True)
+        elif til and rele and til - ts >= FERIE_MIN_SEK and ts >= l.get("ferie_hopp_til", 0):
+            l.update(ferie_av_til=til, ferie_av_ts=ts)
+            self.db.lagre(self.nokkel, l)  # før kommandoen, så varselet om «uten strøm» ikke går
+            try:
+                await self._sett_bereder(http, False, til - ts + 30)
+                log.info("feriemodus: berederen er av til %s", time.strftime("%H:%M", time.localtime(til)))
+            except Exception as e:
+                l.pop("ferie_av_til")
+                l["ferie_hopp_til"] = ts + 1800
+                self.db.lagre(self.nokkel, l)
+                log.warning("feriemodus: fikk ikke slått av berederen: %s", e)
 
     def _logg(self, ts: float, s: dict) -> bool:
         rele, w = bool(s.get("output")), float(s.get("apower") or 0.0)
@@ -103,6 +158,7 @@ class Rele:
             "spenning": s.get("voltage"), "kilde": s.get("source"),
             "sist_aktiv": self.lagret.get("sist_aktiv"), "sist_full": self.lagret.get("sist_full") if self.t.full else None,
             "feil": s.get("errors") or [],
+            **({"ferie_av_til": self.lagret.get("ferie_av_til")} if self.t.navn == "bereder" else {}),
         })
 
     async def _sjekk_stopp(self, ts: float, s: dict):
@@ -143,7 +199,8 @@ class Rele:
             await varsel.send(f"{self.t.tittel}: Shellyen svarer igjen",
                               "Releet er " + ("på." if s.get("output") else "AV – apparatet står uten strøm."),
                               "default", "white_check_mark", lenke_til="#vann")
-        slatt_av = self._logg(ts, s)
+        slatt_av = self._logg(ts, s) and not self.lagret.get("ferie_av_til")
+        await self._ferie(http, ts, s)
         self.publiser(ts, s)
         await self._sjekk_stopp(ts, s)
         if slatt_av:
@@ -154,7 +211,8 @@ class Rele:
                               f"Shelly-releet ble slått av {hvem}".rstrip() + ". Tjenesten slår det ikke på igjen; "
                               "slå det på i Google Home eller Shelly-appen hvis det ikke var meningen.", "high", "warning", lenke_til="#vann")
         b = getattr(self.tilstand, self.t.navn)
-        self.kilde.ok(f"i gang, {b['effekt_w']} W" if b["aktiv"] else "releet er på, står stille" if b["rele"] else "releet er AV")
+        self.kilde.ok(f"i gang, {b['effekt_w']} W" if b["aktiv"] else "releet er på, står stille" if b["rele"]
+                      else "av på dagtariff (feriemodus)" if b.get("ferie_av_til") else "releet er AV")
 
 
 def historikk(db: DB, enhet: str, til: int) -> list[list]:

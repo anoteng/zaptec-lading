@@ -82,7 +82,7 @@ input[type=number], input[type=date], input[type=text], select { font: inherit; 
 input[type=email], input[type=password] { font: inherit; font-size: 16px; width: 100%; max-width: 320px; padding: 6px 8px;
   display: block; margin-top: 4px; }
 label.felt { display: block; margin: 8px 0; }
-input[type=time] { font: inherit; font-size: 14px; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); min-height: 34px; }
+input[type=time], input[type=datetime-local] { font: inherit; font-size: 14px; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); min-height: 34px; }
 .prog-rad { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--grid); }
 .prog-rad .dager { display: inline-flex; gap: 3px; }
 .prog-rad button.dag { padding: 4px 6px; min-width: 36px; font-size: 13px; }
@@ -139,6 +139,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   padding: 10px 14px; border: 1px solid var(--ring); border-radius: 10px; }
 .langtur.paa { border-color: var(--s1); background: var(--band); }
 .langtur .sub { font-size: 14px; }
+.valg { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; } .valg input { width: 18px; height: 18px; position: relative; top: 3px; flex: none; }
 .rad { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 10px 0; }
 .rad-t { min-width: 68px; color: var(--ink-2); font-size: 14px; }
 .seg { display: inline-flex; }
@@ -180,6 +181,29 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
   </section>
 
   <section class="fliser" id="fliser" aria-label="Status"></section>
+  <section class="grid"><div class="card wide" id="kort-ferie">
+    <div id="fe-paa" class="langtur paa" style="margin:0" hidden>
+      <div><b id="fe-tittel"></b><div class="sub" id="fe-tekst"></div></div>
+      <div class="knapper" style="margin:0"><button type="button" id="fe-endre">Endre</button><button type="button" id="fe-avslutt">Avslutt nå</button></div>
+    </div>
+    <details id="fe-detaljer" style="margin:0;font-size:15px"><summary id="fe-summary">Skal dere bort? Sett opp feriemodus</summary>
+      <div class="rad"><label class="rad-t" for="fe-fra">Fra</label><input type="datetime-local" id="fe-fra"></div>
+      <div class="rad"><label class="rad-t" for="fe-til">Hjemme</label><input type="datetime-local" id="fe-til"></div>
+      <h3 id="fe-b-tittel">Varmtvann</h3>
+      <label class="valg" id="fe-b-felt"><input type="checkbox" id="fe-bereder" checked><span>Varm bare på natt- og helgetariff <span class="muted" id="fe-b-tekst"></span></span></label>
+      <div id="fe-vp-felt"><h3>Varmepumpe</h3>
+      <label class="valg"><input type="checkbox" id="fe-vp"><span>Senk temperaturen mens dere er borte</span></label>
+      <div id="fe-vp-valg" class="rad" hidden>
+        <label><input type="number" id="fe-borte" min="12" max="25" step="1" value="17"> °C borte</label>
+        <label><input type="number" id="fe-hjemme" min="12" max="28" step="1" value="20"> °C ved hjemkomst</label>
+        <label>start <input type="number" id="fe-foer" min="0" max="48" step="1" value="8"> timer før</label></div></div>
+      <div id="fe-bas-felt"><h3>Lønner det seg å skru ned bassenget?</h3>
+      <div class="rad"><label>Vannet er <input type="number" id="fe-temp" min="20" max="42" value="38"> °C</label>
+        <label>skru ned til <input type="number" id="fe-senk" min="5" max="41" value="20"> °C</label></div>
+      <div id="fe-bas-svar" class="sub">Velg når dere er hjemme igjen, så regnes det ut.</div></div>
+      <div class="knapper" style="margin-top:14px"><button type="button" class="valgt" id="fe-start">Slå på feriemodus</button><span class="sub" id="fe-status"></span></div>
+    </details>
+  </div></section>
   <section class="grid">
     <div class="card wide">
       <h2>Forbruk siste 48 timer</h2>
@@ -667,6 +691,7 @@ function tegn(d) {
   tegnShelly("bereder", d.bereder);
   tegnShelly("basseng", d.basseng);
 
+  tegnFerie(d);
   $("vann-tom").hidden = !!(d.bereder || d.basseng);
   tegnOversikt(d);
 
@@ -688,7 +713,7 @@ function merknader(d) {
   (st.advarsler || []).forEach(a => ny("bil", a));
   for (const [k, navn] of [["bereder", "Berederen"], ["basseng", "Bassenget"]]) {
     const b = d[k]; if (!b) continue;
-    if (!b.rele) ny("vann", `${navn} er uten strøm: releet er av`, true);
+    if (!b.rele && !b.ferie_av_til) ny("vann", `${navn} er uten strøm: releet er av`, true);
     else if (k === "basseng" && !b.aktiv && b.sist_aktiv && Date.now() / 1000 - b.sist_aktiv > 300) ny("vann", `Bassenget har stoppet. Sist i gang ${siden(b.sist_aktiv)}`, true);
   }
   if (v) {
@@ -725,7 +750,7 @@ function tegnOversikt(d) {
   if (v) { const rom = v.rom || {}; flis("klima", "Kjelleren", `${nf(rom.fukt ?? v.fukt, 0)} % fukt`,
     v.paa ? `Vifte: ${esc(v.modus)}, ${esc(v.hastighet)}` + ((v.styring || {}).manuell ? " (manuelt)" : "") : `<span class="err">Vifta er av</span>`); }
   const w = x => x >= 1000 ? `${nf(x / 1000, 1)} kW` : `${x} W`;
-  if (d.bereder) flis("vann", "Bereder", !d.bereder.rele ? "Uten strøm" : d.bereder.aktiv ? `Varmer ${w(d.bereder.effekt_w)}` : "Varmer ikke", `Sist full ${esc(siden(d.bereder.sist_full))}`);
+  if (d.bereder) flis("vann", "Bereder", d.bereder.ferie_av_til ? `Av til ${hm(d.bereder.ferie_av_til)}` : !d.bereder.rele ? "Uten strøm" : d.bereder.aktiv ? `Varmer ${w(d.bereder.effekt_w)}` : "Varmer ikke", `Sist full ${esc(siden(d.bereder.sist_full))}`);
   if (d.basseng) flis("vann", "Basseng", !d.basseng.rele ? "Uten strøm" : !d.basseng.aktiv ? "Står stille" : d.basseng.effekt_w > 500 ? "Varmer" : "Går",
     d.basseng.aktiv ? w(d.basseng.effekt_w) : `Sist i gang ${esc(siden(d.basseng.sist_aktiv))}`);
   sett($("fliser"), f.join(""));
@@ -790,6 +815,64 @@ function tegnStyring(st) {
     : `<p class="muted">Ingen beslutninger ennå.</p>`;
 }
 
+// Feriemodus
+const lokalTid = ts => { const d = new Date(ts * 1000); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+const datoKl = ts => new Date(ts * 1000).toLocaleString("nb-NO", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const feTs = id => $(id).value ? new Date($(id).value).getTime() / 1000 : null;
+function tegnFerie(d) {
+  const f = d.ferie, vp = ((d.varmepumpe || {}).enheter || []).length;
+  $("kort-ferie").hidden = !(d.bereder || d.basseng || vp);
+  $("fe-paa").hidden = !f;
+  $("fe-b-tittel").hidden = $("fe-b-felt").hidden = !d.bereder; $("fe-vp-felt").hidden = !vp; $("fe-bas-felt").hidden = !d.basseng;
+  $("fe-summary").hidden = !!f && !$("fe-detaljer").open;
+  $("fe-summary").textContent = f ? "Endre feriemodus" : "Skal dere bort? Sett opp feriemodus";
+  $("fe-start").textContent = f ? "Lagre endringen" : "Slå på feriemodus";
+  if (!f) return;
+  $("fe-tittel").textContent = f.aktiv ? `Feriemodus til ${datoKl(f.til)}` : `Feriemodus fra ${datoKl(f.fra)} til ${datoKl(f.til)}`;
+  $("fe-tekst").textContent = [f.bereder && d.bereder ? "Berederen varmer bare på natt- og helgetariff." : "",
+    f.vp ? `Varmepumpa står på ${nf(f.vp.borte, 0)} °C og varmer til ${nf(f.vp.hjemme, 0)} °C fra ${datoKl(Math.max(f.fra + 60, f.til - f.vp.timer_foer * 3600))}.` : ""].filter(Boolean).join(" ") || "Ingenting styres.";
+}
+let feTidsur;
+async function feBeregn() {
+  const til = feTs("fe-til"), fra = Math.max(feTs("fe-fra") || 0, Date.now() / 1000);
+  if (!til || til - fra < 3600) { $("fe-b-tekst").textContent = ""; $("fe-bas-svar").textContent = "Velg når dere er hjemme igjen, så regnes det ut."; return; }
+  try {
+    const r = await fetch(`api/ferie/beregning?fra=${fra}&til=${til}&temp=${+$("fe-temp").value}&senk=${+$("fe-senk").value}`, { cache: "no-store" });
+    const d = await r.json(); if (!r.ok) throw new Error(d.feil);
+    $("fe-b-tekst").textContent = d.bereder ? `(flytter ca. ${nf(d.bereder.flyttet_kwh, 0)} kWh til natta og sparer ca. ${kr(d.bereder.spart_kr)})` : "";
+    const b = d.basseng; if (!b) return;
+    if (b.feil) { $("fe-bas-svar").textContent = `Kan ikke regnes ut ennå: ${b.feil}.`; return; }
+    const spenn = (a, e) => a[0] === a[1] ? `${nf(a[0], 0)} ${e}` : `${nf(a[0], 0)}–${nf(a[1], 0)} ${e}`;
+    $("fe-bas-svar").innerHTML = `<b style="color:var(--ink)">${{ nei: "Nei, det er lite å spare", litt: "Litt å spare", ja: "Ja, det lønner seg" }[b.vurdering]}: ${spenn(b.spart_kr, "kr")}</b> (${spenn(b.spart_kwh, "kWh")}). ` +
+      `Skrus det opp igjen når dere kommer hjem, tar det ca. ${nf(b.oppvarming_timer, 0)} timer å varme vannet.` +
+      (b.frys_timer ? ` Kaldeste døgn blir rundt ${nf(b.kaldeste_dogn, 0)} °C: stopper strømmen da, når vannet frysepunktet etter ca. ${nf(b.frys_timer.senket / 24, 1)} døgn, mot ${nf(b.frys_timer.naa / 24, 1)} uten å skru ned. Slanger og pumpe fryser langt før.` : "") +
+      `<br><span class="muted">Regnet ut fra ${b.dogn} døgn med måling (${nf(b.dogn_kwh_naa, 0)} kWh i døgnet i snitt)${b.varsel_dekker < 0.95 ? ", med gjennomsnittsvær etter det værvarselet dekker" : ""}. Bassenget må skrus ned for hånd.</span>`;
+  } catch (e) { $("fe-bas-svar").innerHTML = `<span class="err">${esc(e.message || "Klarte ikke å regne ut")}</span>`; }
+}
+["fe-fra", "fe-til", "fe-temp", "fe-senk"].forEach(id => $(id).addEventListener("input", () => { clearTimeout(feTidsur); feTidsur = setTimeout(feBeregn, 400); }));
+$("fe-vp").addEventListener("change", () => { $("fe-vp-valg").hidden = !$("fe-vp").checked; });
+$("fe-detaljer").addEventListener("toggle", () => {
+  if (!$("fe-detaljer").open) { if (sist) tegnFerie(sist); return; }
+  if (!$("fe-fra").value) $("fe-fra").value = lokalTid(Date.now() / 1000);
+});
+$("fe-endre").addEventListener("click", () => {
+  const f = sist && sist.ferie; if (!f) return;
+  $("fe-fra").value = lokalTid(f.fra); $("fe-til").value = lokalTid(f.til); $("fe-bereder").checked = f.bereder; $("fe-vp").checked = !!f.vp; $("fe-vp-valg").hidden = !f.vp;
+  if (f.vp) { $("fe-borte").value = f.vp.borte; $("fe-hjemme").value = f.vp.hjemme; $("fe-foer").value = f.vp.timer_foer; }
+  $("fe-summary").hidden = false; $("fe-detaljer").open = true; feBeregn();
+});
+async function feSend(body) {
+  const s = $("fe-status"); s.className = "sub"; s.textContent = "Lagrer …";
+  try { await postJson("api/ferie", body); s.textContent = ""; $("fe-detaljer").open = false; await oppdater(); setTimeout(oppdater, 12000); }
+  catch (e) { s.className = "err"; s.textContent = e.message; }
+}
+$("fe-start").addEventListener("click", () => {
+  const til = feTs("fe-til");
+  if (!til) { $("fe-status").className = "err"; $("fe-status").textContent = "Velg når dere er hjemme igjen."; $("fe-til").focus(); return; }
+  feSend({ fra: feTs("fe-fra"), til, bereder: $("fe-bereder").checked,
+           vp: $("fe-vp").checked ? { borte: +$("fe-borte").value, hjemme: +$("fe-hjemme").value, timer_foer: +$("fe-foer").value } : null });
+});
+$("fe-avslutt").addEventListener("click", () => { if (confirm("Avslutte feriemodus nå? Berederen og varmepumpa går tilbake til vanlig.")) feSend({ avslutt: true }); });
 const hm = ts => new Date(ts * 1000).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
 function dagNavn(ts) {
   const d = new Date(ts * 1000), n = new Date(), dager = Math.round((new Date(d).setHours(12, 0, 0, 0) - new Date(n).setHours(12, 0, 0, 0)) / 864e5);
@@ -1452,14 +1535,15 @@ function tegnShelly(navn, b) {
   const h = b.historikk || [], idag = new Date(); idag.setHours(0, 0, 0, 0);
   const kwh = (fra, til) => h.filter(r => r[0] * 1000 >= fra && r[0] * 1000 < til).reduce((a, r) => a + r[1], 0);
   const t0 = idag.getTime(), gammel = Date.now() / 1000 - b.ts > 120, ber = navn === "bereder";
-  const status = !b.rele ? `<span class="err">Releet er AV – står uten strøm</span>`
+  const status = b.ferie_av_til ? `Av på dagtariff til kl. ${hm(b.ferie_av_til)}` : !b.rele ? `<span class="err">Releet er AV – står uten strøm</span>`
     : b.aktiv ? `${ber ? "Varmer" : "Går"}, ${b.effekt_w >= 1000 ? nf(b.effekt_w / 1000, 1) + " kW" : b.effekt_w + " W"}`
     : ber ? "Varmer ikke" : "Står stille";
   sett($(navn), `<div class="big" style="font-size:22px">${status}</div>` +
     `<div class="sub">${gammel ? `<span class="err">ingen avlesing siden ${esc(siden(b.ts))}</span><br>` : ""}` +
     `I dag ${nf(kwh(t0, Infinity), 1)} kWh · i går ${nf(kwh(t0 - 864e5, t0), 1)} kWh<br>` +
     `Sist ${ber ? "varmet" : "i gang"} ${esc(siden(b.sist_aktiv))}` + (ber ? ` · sist full ${esc(siden(b.sist_full))}` : "") + `</div>` +
-    (ber && b.rele && !b.aktiv ? `<p class="muted" style="margin:6px 0 0">Releet er på; termostaten i berederen bestemmer når den varmer.</p>` : ""));
+    (ber && b.rele && !b.aktiv ? `<p class="muted" style="margin:6px 0 0">Releet er på; termostaten i berederen bestemmer når den varmer.</p>` : "") +
+    (b.ferie_av_til ? `<p class="muted" style="margin:6px 0 0">Feriemodus. Trenger noen varmtvann før, kan den slås på i Google Home; da får den stå på til neste dag.</p>` : ""));
 }
 function tegnFukt(t) {
   const enh = (t && t.enheter) || [];

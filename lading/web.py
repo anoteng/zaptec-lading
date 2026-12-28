@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import avtale, bil, elbil, plan, regning, status, styring, tuya, varmepumpe, vifte
+from . import avtale, bil, elbil, ferie, plan, regning, status, styring, tuya, varmepumpe, vifte
 from .db import DB
 from .tilstand import Tilstand
 
@@ -112,6 +112,35 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
         log.info("avreisetider: %s", ut)
         tilstand.styr_naa.set()
         return web.json_response({"avreise": ut})
+
+    async def api_ferie(req: web.Request):
+        """{"fra", "til", "bereder", "vp"} (se ferie.start), eller {"avslutt": true}."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict):
+                raise ValueError("forventet et JSON-objekt")
+            f = ferie.avslutt(db) if d.get("avslutt") is True else ferie.start(db, d)
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        return web.json_response({"ferie": f})
+
+    async def api_ferie_beregning(req: web.Request):
+        """?fra=&til= (epoch) &temp= &senk= : hva feriemodus sparer på berederen, og om bassenget bør skrus ned."""
+        try:
+            q = {k: float(req.query[k]) for k in ("fra", "til", "temp", "senk") if req.query.get(k)}
+            fra, til = q.get("fra", time.time()), q["til"]
+            if not 3600 <= til - fra <= ferie.MAKS_DAGER * 86400:
+                raise ValueError("ugyldig periode")
+            ut = {"bereder": ferie.bereder(db, cfg, fra, til)}
+            if tilstand.basseng:
+                ut["basseng"] = ferie.basseng(db, cfg, fra, til, q.get("temp", 38), q.get("senk", 20))
+        except KeyError:
+            return web.json_response({"feil": "til mangler"}, status=400)
+        except ValueError as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        return web.json_response(ut, headers={"Cache-Control": "no-store"})
 
     async def api_regning(_):
         data = {**regning.bygg(db, cfg, tilstand), "elbil": {**elbil.bygg(db, cfg, tilstand), "forbruk": bil.forbruk(db, cfg)},
@@ -294,6 +323,8 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
     app.router.add_post("/api/overstyring", api_overstyring)
     app.router.add_post("/api/langtur", api_langtur)
     app.router.add_post("/api/avreise", api_avreise)
+    app.router.add_post("/api/ferie", api_ferie)
+    app.router.add_get("/api/ferie/beregning", api_ferie_beregning)
     app.router.add_get("/api/innstillinger", api_innstillinger)
     app.router.add_post("/api/innstillinger", api_innstillinger_lagre)
     app.router.add_get("/api/varmepumpe/innlogging", api_vp_innlogging)

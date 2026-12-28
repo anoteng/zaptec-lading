@@ -151,6 +151,20 @@ hvilken dag det er til brukeren. Går tilbake til vanlig mål av seg selv når b
 `{"hverdag": "07:00", "helg": "09:00"}` (én eller begge). Helg gjelder også helligdager. Gjeldende verdier står i
 `styring.avreise_tider`.
 
+### `POST /api/ferie`: feriemodus
+
+`{"til": <epoch>, "fra": <epoch, valgfri>, "bereder": true, "vp": null}`. Med `bereder` varmes vannet bare på natt- og
+helgetariff. `vp` kan være `{"borte": 17, "hjemme": 20, "timer_foer": 8}`: varmepumpa senkes ved avreise og varmer opp
+igjen så mange timer før hjemkomst. Avslutt: `{"avslutt": true}`. Bare når brukeren ber om det; bekreft datoene.
+Status: `/api/status` → `ferie` (`null` eller feltene over pluss `aktiv`), og `bereder.ferie_av_til` når berederen er av
+på dagtariff (da er `rele: false` med vilje).
+
+### `GET /api/ferie/beregning?til=…&fra=…&temp=38&senk=20`: lønner det seg?
+
+`bereder`: `{flyttet_kwh, spart_kr}`. `basseng`: `spart_kwh` og `spart_kr` som `[lavt, høyt]` anslag, `vurdering`
+(`nei` under 50 kr, `litt` under 150, ellers `ja`), `oppvarming_timer` etter hjemkomst, og `frys_timer` (timer til
+vannet når 0 °C ved strømbrudd i det kaldeste døgnet) med og uten senking. Bassenget må skrus ned for hånd.
+
 ### `GET /api/regning`: strømregning og elbilkostnad
 
 Første kall etter omstart kan ta et par sekunder. Senere kall går raskt.
@@ -310,8 +324,8 @@ brukeren på websiden med Smart Life-appen; en assistent skal ikke starte eller 
 
 ### Varmtvannsbereder og basseng (bare lesing)
 
-`/api/status` → `bereder` og `basseng` (`null` når den Shellyen ikke er satt opp). Det finnes ingen styring av
-dem i API-et, og en assistent skal aldri prøve å slå dem av eller på.
+`/api/status` → `bereder` og `basseng` (`null` når den Shellyen ikke er satt opp). De kan ikke slås av eller på via
+API-et, og en assistent skal aldri prøve på det. Unntaket er feriemodus, som styrer berederen selv.
 
 | Felt | Betyr |
 |---|---|
