@@ -183,8 +183,11 @@ def sett_overstyring(db: DB, cfg: dict, type_: str, timer: int | None = None,
     return o
 
 
-def husprofil(db: DB, naa_ts: float, dager: int = PROFIL_DAGER) -> dict:
-    """Husets forbruk uten elbilen de siste dagene: snitt per klokketime og typisk døgntopp (median)."""
+def husprofil(db: DB, naa_ts: float, dager: int = PROFIL_DAGER, uten_bereder: bool = False) -> dict:
+    """Husets forbruk uten elbilen de siste dagene: snitt per klokketime og typisk døgntopp (median).
+
+    `uten_bereder`: døgntoppen regnes uten berederen, som kan vente når timen blir for høy.
+    """
     til = time_av(naa_ts)
     per_time: dict[int, list[float]] = {}
     dogn: dict[dt.date, float] = {}
@@ -194,7 +197,7 @@ def husprofil(db: DB, naa_ts: float, dager: int = PROFIL_DAGER) -> dict:
         kwh = max(0.0, v["hus"] - (v.get("lader") or 0.0))
         per_time.setdefault(lokal(t).hour, []).append(kwh)
         d = lokal(t).date()
-        dogn[d] = max(dogn.get(d, 0.0), kwh)
+        dogn[d] = max(dogn.get(d, 0.0), kwh - ((v.get("bereder") or 0.0) if uten_bereder else 0.0))
     topper = sorted(dogn.values())
     return {"time": {h: sum(x) / len(x) for h, x in per_time.items()},
             "dogntopp": topper[len(topper) // 2] if len(topper) >= 3 else None}
@@ -297,7 +300,7 @@ class Styring:
             batteri["trenger_kwh"], batteri["timer"] = 0.0, 0
         # Uten kjent batterinivå: sett av nok til et tomt batteri; bilen stopper selv.
         trenger = batteri["trenger_kwh"] if batteri else (0.0 if full else sc["batteri_kwh"] / sc["virkningsgrad"]) if maal else None
-        profil = husprofil(self.db, naa_ts)
+        profil = husprofil(self.db, naa_ts, uten_bereder=self.cfg["bereder"]["styring"] == "aktiv")
         fart = ladefart(self.db, self.cfg, naa_ts)
         dogn_kwh = None if trenger is not None or (o and o["type"] == "timer") else ladebehov(self.db, self.cfg, naa_ts)
 
@@ -335,7 +338,7 @@ class Styring:
                         "ekstra_kr": tak2["kr"] - tak["kr"], "rekker_hevet": not p2["rekker_ikke"]}
             if kilde_valg.get("hev"):
                 tak, p = tak2, p2
-        p["dogn_kwh"] = dogn_kwh
+        p["dogn_kwh"], p["fart"] = dogn_kwh, fart
         denne = time_av(naa_ts)
         # Planen regnes på nytt hele tiden. Har vi begynt å lade i denne timen, gjør vi den ferdig, så bilen ikke
         # stoppes midt i en time fordi behovet akkurat ble lite nok til å utelate den.
@@ -422,6 +425,9 @@ class Styring:
                       grunn=f"bilen ble full {lokal(ferdig['ts']):%d.%m. kl. %H:%M} ({ferdig['grunn']}); "
                             "lader ikke mer før den kobles fra")
             return ut
+        ber = t.bereder or {}
+        if strom < sc["min_strom"] and ber.get("kan_kuttes") and naa_ts - ber["ts"] < 60 and denne + 3600 - naa_ts > 180:
+            strom, grunn = sc["min_strom"], "berederen kuttes før bilen; " + grunn
         if strom < sc["min_strom"]:
             ut["grunn"] = f"timetaket er nådd ({grunn})"
             return ut

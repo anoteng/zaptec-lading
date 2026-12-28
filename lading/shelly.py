@@ -4,9 +4,9 @@ Bare avlesing: effekt, energi per time og når apparatet sist trakk strøm. For 
 (releet på, men termostaten har slått av varmeelementet). Tjenesten varsler hvis et rele går av eller en Shelly
 slutter å svare, siden apparatet da står uten strøm.
 
-Bassengets rele slås aldri av eller på herfra. Berederens slås av på dagtariff i feriemodus (ferie.py), og bare da:
-kommandoen har alltid med toggle_after, så Shellyen slår på igjen av seg selv når natt-tariffen starter, også om
-tjenesten er nede. Slår noen den på i mellomtiden, får den stå på til neste dag. Er den slått av av andre, røres den ikke.
+Bassengets rele slås aldri av eller på herfra. Berederens slås av når bereder.py vil at den skal vente med å varme.
+Kommandoen har alltid med toggle_after, så Shellyen slår på igjen av seg selv, også om tjenesten er nede. Slår noen den
+på i mellomtiden, får den stå på til neste morgen. Er den slått av av andre, røres den ikke.
 """
 import asyncio
 import contextlib
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from . import ferie, varsel
+from . import bereder, varsel
 from .db import DB
 from .tid import time_av
 from .tilstand import Tilstand
@@ -28,7 +28,6 @@ FULL_W = 20             # berederen: under dette, med releet på, har termostate
 FULL_ETTER_SEK = 300    # … så lenge, etter en oppvarming, før tanken regnes som full
 BORTE_VARSEL_SEK = 600  # varsle når en Shelly ikke har svart på så lenge
 HISTORIKK_TIMER = 48
-FERIE_MIN_SEK = 900     # ikke slå av berederen for kortere tid enn dette
 
 
 @dataclass(frozen=True)
@@ -44,6 +43,9 @@ class Type:
 TYPER = (Type("bereder", "Berederen", 200, True), Type("basseng", "Bassenget", 20, False, stopp_min=5))
 
 
+aktive: "dict[str, Rele]" = {}
+
+
 class Rele:
     def __init__(self, cfg: dict, db: DB, tilstand: Tilstand, t: Type):
         self.t = t
@@ -56,6 +58,10 @@ class Rele:
         self.lagret = db.hent(self.nokkel, {})  # sist_aktiv, sist_full, rele, borte_varslet
         self.forrige: tuple[float, float] | None = None  # (ts, aenergy.total i Wh)
         self.stille_fra: float | None = None
+        self.vurdering = bereder.Vurdering(cfg, db, tilstand) if t.navn == "bereder" else None
+        self.dryrun: str | None = None
+        for k in [k for k in self.lagret if k.startswith("ferie_")]:
+            self.lagret.pop(k)  # navn fra første versjon av feriemodus
         self.sist_svar = time.time()  # regn fra oppstart, så en omstart ikke gir varsel med en gang
 
     async def les(self, http: aiohttp.ClientSession) -> dict:
@@ -73,47 +79,80 @@ class Rele:
         async with http.post(f"{self.adresse}/rpc/Switch.Set", json=body) as r:
             r.raise_for_status()
 
-    async def _ferie(self, http: aiohttp.ClientSession, ts: float, s: dict):
-        """Feriemodus for berederen: av på dagtariff, på ellers."""
+    def _loggfor(self, ts: float, handling: str, til: float | None, grunn: str):
+        self.db.x("INSERT INTO bereder_logg VALUES (?, ?, ?, ?)", ts, handling, til, grunn)
+        log.info("berederen: %s%s (%s)", handling, time.strftime(" til %H:%M", time.localtime(til)) if til else "", grunn)
+
+    def varm_naa(self, paa: bool):
+        """«Varm nå» fra websiden: på med en gang, og i fred til neste morgen. False: tilbake til automatikken."""
+        ts = time.time()
+        self.lagret["hopp_til"] = bereder.neste_morgen(ts) if paa else 0
+        self.db.lagre(self.nokkel, self.lagret)
+        self._loggfor(ts, "varm nå" if paa else "automatikk på", self.lagret["hopp_til"] or None, "valgt på websiden")
+
+    async def _styr(self, http: aiohttp.ClientSession, ts: float, s: dict):
+        """Slå berederen av når bereder.py vil det, og på igjen etterpå. Andres valg respekteres."""
         if self.t.navn != "bereder":
             return
-        l, rele = self.lagret, bool(s.get("output"))
-        f = ferie.aktiv(self.db, ts)
-        til = ferie.av_til(self.cfg, f, ts) if f else None
-        if l.get("ferie_av_til"):  # vi har slått den av
-            siden = ts - l["ferie_av_ts"]
+        l, rele, w = self.lagret, bool(s.get("output")), float(s.get("apower") or 0.0)
+        o = self.vurdering.onske(ts, w)
+        if o and o[1] != "ferie" and self.vurdering.bc["styring"] == "dryrun":
+            if self.dryrun != o[1]:
+                self._loggfor(ts, "ville slått av (dryrun)", o[0], bereder.TEKST[o[1]])
+            self.dryrun, o = o[1], None
+        elif not o:
+            self.dryrun = None
+        if ts < l.get("hopp_til", 0):
+            o = None
+        if l.get("av_til"):  # vi har slått den av
+            siden = ts - l["av_ts"]
             if rele:
-                if siden < 60:
-                    return
-                if til and ts < l["ferie_av_til"] - 120:
-                    l["ferie_hopp_til"] = l["ferie_av_til"]
-                    log.info("berederen er slått på av noen andre; lar den stå på til neste dag")
-                l.pop("ferie_av_til"), l.pop("ferie_feil", None)
+                if ts - l["sendt_ts"] < 60 and not l.get("paa_sendt"):
+                    return  # Shellyen har ikke meldt av ennå
+                if o and not l.get("paa_sendt") and s.get("source") not in ("timer", "init"):
+                    l["hopp_til"] = bereder.neste_morgen(ts)
+                    self._loggfor(ts, "slått på av noen", l["hopp_til"], "lar den være på til i morgen")
+                for k in ("av_til", "av_ts", "av_grunn", "sendt_ts", "paa_sendt", "av_feil"):
+                    l.pop(k, None)
                 self.db.lagre(self.nokkel, l)
                 return
-            uten_timer = siden > 15 and "timer_duration" not in s
-            if til and ts < l["ferie_av_til"] and not uten_timer:
-                return
-            if uten_timer and til:
-                l["ferie_hopp_til"] = l["ferie_av_til"]  # uten sikring i Shellyen lar vi den heller stå på
+            if o and o[1] != "ferie" and siden > bereder.MAKS_AV_T * 3600:
+                l["hopp_til"] = ts + bereder.HVIL_T * 3600
+                o = None
+            if o and ts - l["sendt_ts"] > 15 and "timer_duration" not in s:
+                l["hopp_til"] = bereder.neste_morgen(ts)  # uten sikring i Shellyen lar vi den heller stå på
                 log.warning("berederen: Shellyen har ingen timer for å slå på igjen; slår på nå")
-            if ts > l["ferie_av_til"] + 600 and not l.get("ferie_feil"):
-                l["ferie_feil"] = ts
-                self.db.lagre(self.nokkel, l)
-                await varsel.send("Berederen ble ikke slått på igjen", "Den var av på dagtariff (feriemodus), men releet er "
+                o = None
+            if o:
+                if abs(o[0] - l["av_til"]) > 120 or o[1] != l["av_grunn"]:  # en annen grunn har tatt over, eller lengre/kortere tid
+                    await self._sett_bereder(http, False, o[0] - ts + 30)
+                    l.update(av_til=o[0], av_grunn=o[1], sendt_ts=ts)
+                    self.db.lagre(self.nokkel, l)
+                    self._loggfor(ts, "fortsatt av", o[0], bereder.TEKST[o[1]])
+                return
+            if ts > l["av_til"] + 600 and not l.get("av_feil"):
+                l["av_feil"] = ts
+                await varsel.send("Berederen ble ikke slått på igjen", "Tjenesten slo den av en stund, men releet er "
                                   "fortsatt av. Slå den på i Google Home.", "high", "warning", lenke_til="#vann")
+            if not l.get("paa_sendt"):
+                self._loggfor(ts, "på igjen", None, f"var av fra {time.strftime('%H:%M', time.localtime(l['av_ts']))}")
+            l["paa_sendt"] = True
+            self.db.lagre(self.nokkel, l)
+            if self.vurdering.okt:
+                self.vurdering.okt["sist"] = ts  # et opphold vi selv laget, skiller ikke to tappinger
             await self._sett_bereder(http, True)
-        elif til and rele and til - ts >= FERIE_MIN_SEK and ts >= l.get("ferie_hopp_til", 0):
-            l.update(ferie_av_til=til, ferie_av_ts=ts)
+        elif o and rele and o[0] - ts >= 120:
+            l.update(av_til=o[0], av_ts=ts, av_grunn=o[1], sendt_ts=ts)
             self.db.lagre(self.nokkel, l)  # før kommandoen, så varselet om «uten strøm» ikke går
             try:
-                await self._sett_bereder(http, False, til - ts + 30)
-                log.info("feriemodus: berederen er av til %s", time.strftime("%H:%M", time.localtime(til)))
+                await self._sett_bereder(http, False, o[0] - ts + 30)
+                self._loggfor(ts, "av", o[0], bereder.TEKST[o[1]])
             except Exception as e:
-                l.pop("ferie_av_til")
-                l["ferie_hopp_til"] = ts + 1800
+                for k in ("av_til", "av_ts", "av_grunn", "sendt_ts"):
+                    l.pop(k)
+                l["hopp_til"] = ts + 1800
                 self.db.lagre(self.nokkel, l)
-                log.warning("feriemodus: fikk ikke slått av berederen: %s", e)
+                log.warning("berederen: fikk ikke slått av: %s", e)
 
     def _logg(self, ts: float, s: dict) -> bool:
         rele, w = bool(s.get("output")), float(s.get("apower") or 0.0)
@@ -128,6 +167,8 @@ class Rele:
                 dwh = wh - self.forrige[1]
                 kwh = (dwh if dwh >= 0 else w * sek / 3600) / 1000  # telleren nullstilles ved omstart
         self.forrige = (ts, wh) if wh is not None else None
+        if self.vurdering:
+            self.vurdering.maalt(ts, w, kwh, self.lagret.get("sist_aktiv", 0), self.lagret.get("sist_full", 0))
         self.db.x("INSERT INTO time_shelly VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(time, enhet) DO UPDATE SET "
                   "kwh = kwh + excluded.kwh, aktiv_sek = aktiv_sek + excluded.aktiv_sek, "
                   "rele_sek = rele_sek + excluded.rele_sek, maks_w = max(maks_w, excluded.maks_w)",
@@ -151,6 +192,14 @@ class Rele:
             self.db.lagre(self.nokkel, self.lagret)
         return gammelt_rele is True and not rele
 
+    def _styring_status(self, ts: float, w: float) -> dict:
+        l, modus = self.lagret, self.vurdering.bc["styring"]
+        return {"av_til": l.get("av_til"), "av_grunn": bereder.TEKST.get(l.get("av_grunn")),
+                # Kan berederen kuttes, trenger ikke bilen pause for å holde timen under grensen.
+                "kan_kuttes": modus == "aktiv" and w >= bereder.AKTIV_W and ts >= l.get("hopp_til", 0),
+                "styring": {"modus": modus, "manuell_til": l["hopp_til"] if ts < l.get("hopp_til", 0) else None,
+                            "logg": [dict(x) for x in self.db.alle("SELECT * FROM bereder_logg ORDER BY ts DESC LIMIT 15")]}}
+
     def publiser(self, ts: float, s: dict):
         w = float(s.get("apower") or 0.0)
         setattr(self.tilstand, self.t.navn, {
@@ -158,7 +207,7 @@ class Rele:
             "spenning": s.get("voltage"), "kilde": s.get("source"),
             "sist_aktiv": self.lagret.get("sist_aktiv"), "sist_full": self.lagret.get("sist_full") if self.t.full else None,
             "feil": s.get("errors") or [],
-            **({"ferie_av_til": self.lagret.get("ferie_av_til")} if self.t.navn == "bereder" else {}),
+            **(self._styring_status(ts, w) if self.vurdering else {}),
         })
 
     async def _sjekk_stopp(self, ts: float, s: dict):
@@ -199,8 +248,8 @@ class Rele:
             await varsel.send(f"{self.t.tittel}: Shellyen svarer igjen",
                               "Releet er " + ("på." if s.get("output") else "AV – apparatet står uten strøm."),
                               "default", "white_check_mark", lenke_til="#vann")
-        slatt_av = self._logg(ts, s) and not self.lagret.get("ferie_av_til")
-        await self._ferie(http, ts, s)
+        slatt_av = self._logg(ts, s) and not self.lagret.get("av_til")
+        await self._styr(http, ts, s)
         self.publiser(ts, s)
         await self._sjekk_stopp(ts, s)
         if slatt_av:
@@ -212,7 +261,7 @@ class Rele:
                               "slå det på i Google Home eller Shelly-appen hvis det ikke var meningen.", "high", "warning", lenke_til="#vann")
         b = getattr(self.tilstand, self.t.navn)
         self.kilde.ok(f"i gang, {b['effekt_w']} W" if b["aktiv"] else "releet er på, står stille" if b["rele"]
-                      else "av på dagtariff (feriemodus)" if b.get("ferie_av_til") else "releet er AV")
+                      else f"av: {b['av_grunn']}" if b.get("av_til") else "releet er AV")
 
 
 def historikk(db: DB, enhet: str, til: int) -> list[list]:
@@ -240,6 +289,7 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http=None):
         if not r.adresse:
             r.kilde.info = f"ikke satt opp (LADING_{r.t.navn.upper()}_ADRESSE i .env)"
     releer = [r for r in releer if r.adresse]
+    aktive.update({r.t.navn: r for r in releer})
     if not releer:
         await asyncio.Event().wait()  # oppgaven må ikke avslutte, da stopper hele tjenesten
     passord = cfg["hemmelig"].get("SHELLY_PASSORD", "")

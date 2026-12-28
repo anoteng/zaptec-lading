@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import avtale, bil, elbil, ferie, plan, regning, status, styring, tuya, varmepumpe, vifte
+from . import avtale, bil, elbil, ferie, plan, regning, shelly, status, styring, tuya, varmepumpe, vifte
 from .db import DB
 from .tilstand import Tilstand
 
@@ -112,6 +112,21 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
         log.info("avreisetider: %s", ut)
         tilstand.styr_naa.set()
         return web.json_response({"avreise": ut})
+
+    async def api_bereder(req: web.Request):
+        """{"varm_naa": true}: på nå og i fred til neste morgen. {"varm_naa": false}: tilbake til automatikken."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict) or not isinstance(d.get("varm_naa"), bool):
+                raise ValueError("varm_naa må være true eller false")
+            if "bereder" not in shelly.aktive:
+                raise ValueError("berederen er ikke satt opp")
+            shelly.aktive["bereder"].varm_naa(d["varm_naa"])
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        return web.json_response({"ok": True})
 
     async def api_ferie(req: web.Request):
         """{"fra", "til", "bereder", "vp"} (se ferie.start), eller {"avslutt": true}."""
@@ -324,6 +339,7 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
     app.router.add_post("/api/langtur", api_langtur)
     app.router.add_post("/api/avreise", api_avreise)
     app.router.add_post("/api/ferie", api_ferie)
+    app.router.add_post("/api/bereder", api_bereder)
     app.router.add_get("/api/ferie/beregning", api_ferie_beregning)
     app.router.add_get("/api/innstillinger", api_innstillinger)
     app.router.add_post("/api/innstillinger", api_innstillinger_lagre)

@@ -156,8 +156,8 @@ hvilken dag det er til brukeren. Går tilbake til vanlig mål av seg selv når b
 `{"til": <epoch>, "fra": <epoch, valgfri>, "bereder": true, "vp": null}`. Med `bereder` varmes vannet bare på natt- og
 helgetariff. `vp` kan være `{"borte": 15, "hjemme": 20, "timer_foer": 8}`: varmepumpa senkes ved avreise og varmer opp
 igjen så mange timer før hjemkomst. Avslutt: `{"avslutt": true}`. Bare når brukeren ber om det; bekreft datoene.
-Status: `/api/status` → `ferie` (`null` eller feltene over pluss `aktiv`), og `bereder.ferie_av_til` når berederen er av
-på dagtariff (da er `rele: false` med vilje).
+Status: `/api/status` → `ferie` (`null` eller feltene over pluss `aktiv`), og `bereder.av_til` når berederen er av
+på dagtariff.
 
 ### `GET /api/ferie/beregning?til=…&fra=…&temp=38&senk=20`: lønner det seg?
 
@@ -322,10 +322,18 @@ Send bare det som skal endres:
 `GET /api/tuya/innlogging` viser hvilke apparater som er koblet til (`satt`, `enheter`). Tilkoblingen gjøres av
 brukeren på websiden med Smart Life-appen; en assistent skal ikke starte eller fjerne den.
 
-### Varmtvannsbereder og basseng (bare lesing)
+### `POST /api/bereder`: varm vannet nå
 
-`/api/status` → `bereder` og `basseng` (`null` når den Shellyen ikke er satt opp). De kan ikke slås av eller på via
-API-et, og en assistent skal aldri prøve på det. Unntaket er feriemodus, som styrer berederen selv.
+`{"varm_naa": true}` slår på berederen med en gang (innen ca. 10 s) hvis tjenesten har satt den på vent, og lar den stå på til
+neste morgen kl. 05. `{"varm_naa": false}`: tilbake til automatikken. Bare når brukeren ber om det. Den kan ikke slås av.
+
+`bereder.av_til` (epoch) og `bereder.av_grunn` er satt når berederen venter med vilje; da er `rele: false` ikke en feil.
+`bereder.styring`: `modus`, `manuell_til` og `logg[]` (`ts`, `handling`, `til`, `grunn`).
+
+### Varmtvannsbereder og basseng: avlesing
+
+`/api/status` → `bereder` og `basseng` (`null` når den Shellyen ikke er satt opp). Bassenget kan ikke slås av eller på, og en
+assistent skal aldri prøve på det.
 
 | Felt | Betyr |
 |---|---|

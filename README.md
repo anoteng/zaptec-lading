@@ -385,7 +385,7 @@ timesnitt (`time_fukt`).
 Står berederen eller bassenget/spaen bak et Shelly-rele med effektmåling (f.eks. Shelly 1PM Gen4 eller Pro 1PM,
 Gen2 eller nyere), leser tjenesten effekt og energi lokalt hvert 10. sekund. Den lagrer energi og minutter i gang
 per time (`time_shelly`), og når apparatet sist gikk. For berederen også når den sist var full, det vil si at releet
-står på, men termostaten har slått av elementet. Tjenesten slår ikke releene (unntatt berederens i [feriemodus](#feriemodus)), men sender varsel
+står på, men termostaten har slått av elementet. Bare berederens rele kan slås av tjenesten ([når berederen venter](#når-berederen-venter) og [feriemodus](#feriemodus)), aldri bassengets. Den sender varsel
 hvis et rele går av eller en Shelly ikke har svart på 10 minutter, siden apparatet da står uten strøm.
 For bassenget, der pumpa alltid går, varsles det også når releet er på, men pumpa har stått stille i 5 minutter
 (f.eks. feilkode E02 på spaen), og når den går igjen.
@@ -396,6 +396,21 @@ For bassenget, der pumpa alltid går, varsles det også når releet er på, men 
    Endringen tar først effekt etter en omstart av Shellyen.
 3. Sett `LADING_BEREDER_ADRESSE` / `LADING_BASSENG_ADRESSE` og `SHELLY_PASSORD` (brukeren er `admin`, samme passord
    på alle) i `.env`, og start tjenesten på nytt.
+
+## Når berederen venter
+
+Med `LADING_BEREDER_STYRING=aktiv` lar tjenesten berederen vente med å varme når det lønner seg:
+
+- **Toppvakt:** ligger timen an til å passere grensen for kapasitetstrinnet, senkes først bilen, så slås berederen av ut
+  timen, og bilen pauses bare hvis det fortsatt ikke er nok.
+- **Dusj på ettermiddag og kveld:** brukes det mye varmtvann etter kl. 14 (`dusj_fra`) på en hverdag, varmes tanken opp
+  igjen på natt-tariff. Bare når tanken var full på forhånd, så det er vann igjen til flere.
+- **Bilen først:** rekker ikke bilen å bli klar til avreise når begge skal dele plassen under grensen, venter berederen
+  til bilen er i rute. Tanken er da ikke nødvendigvis full om morgenen.
+
+Når releet er av, kan ikke tjenesten se hvor mye vann som brukes. Den er derfor av i høyst 14 timer, Shellyen slår alltid
+på igjen selv, og «Varm nå» på websiden (eller å slå den på i Google Home) gir varme til neste morgen. Alt logges i
+`bereder_logg` og vises på kortet. `dryrun` logger bare hva den ville gjort.
 
 ## Feriemodus
 
@@ -566,6 +581,7 @@ lading/
   tuya.py       luftfukter og avfukter lokalt (Tuya/Smart Life)
   shelly.py     bereder og basseng bak Shelly-releer (bare avlesing og varsel)
   bil.py        batteriprosent fra OBD2-modulen i bilen (bil/ampera-soc.yaml, ESPHome)
+  bereder.py    når berederen skal vente: effekttopper, dusjing på kvelden, bilen først
   ferie.py      feriemodus: bereder på nattariff, senket varmepumpe og bassengberegning
   vifte.py      ventilasjonsvifte (Flexit Roomie / Blauberg Vento) lokalt over UDP, varsler og fuktråd
   klima.py      utetemperatur, vedfyring, graddager, temperaturmodell og værvarsel

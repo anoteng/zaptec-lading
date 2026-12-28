@@ -165,6 +165,9 @@ posisjon = ""
 # Passord (samme for alle, brukeren admin) i .env: SHELLY_PASSORD.
 [bereder]
 adresse = ""               # varmtvannsbereder, f.eks. 192.168.1.50; tom = av
+styring = "av"             # av / dryrun / aktiv: vent med å varme ved effekttopper, etter dusjing og når bilen har
+                           # dårlig tid (se bereder.py). Feriemodus virker uansett
+dusj_fra = 14              # tapping etter dette klokkeslettet på hverdager varmes opp igjen på natt-tariff
 
 [basseng]
 adresse = ""               # basseng/spa eller annen utekontakt som skal stå på; tom = av

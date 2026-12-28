@@ -410,7 +410,8 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
 
   <div class="fane" id="fane-vann" hidden>
   <section class="grid">
-    <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div><div id="bereder-kost"></div></div>
+    <div class="card" id="kort-bereder" hidden><h2>Varmtvannsbereder</h2><div id="bereder"></div>
+      <div id="be-styring"><div class="knapper"><button type="button" id="be-knapp"></button><span class="sub" id="be-status"></span></div><div id="be-logg"></div></div><div id="bereder-kost"></div></div>
     <div class="card" id="kort-basseng" hidden><h2>Basseng</h2><div id="basseng"></div><div id="basseng-kost"></div></div>
   </section>
   <p class="sub" id="vann-tom" hidden>Ingen bereder eller basseng er satt opp.</p>
@@ -688,7 +689,7 @@ function tegn(d) {
   tegnFukt(d.tuya);
   tegnBil(d.bil, (d.kilder || {}).bil);
   tegnVifte(d.vifte);
-  tegnShelly("bereder", d.bereder);
+  tegnShelly("bereder", d.bereder); tegnBereder(d.bereder);
   tegnShelly("basseng", d.basseng);
 
   tegnFerie(d);
@@ -713,7 +714,7 @@ function merknader(d) {
   (st.advarsler || []).forEach(a => ny("bil", a));
   for (const [k, navn] of [["bereder", "Berederen"], ["basseng", "Bassenget"]]) {
     const b = d[k]; if (!b) continue;
-    if (!b.rele && !b.ferie_av_til) ny("vann", `${navn} er uten strøm: releet er av`, true);
+    if (!b.rele && !b.av_til) ny("vann", `${navn} er uten strøm: releet er av`, true);
     else if (k === "basseng" && !b.aktiv && b.sist_aktiv && Date.now() / 1000 - b.sist_aktiv > 300) ny("vann", `Bassenget har stoppet. Sist i gang ${siden(b.sist_aktiv)}`, true);
   }
   if (v) {
@@ -750,7 +751,7 @@ function tegnOversikt(d) {
   if (v) { const rom = v.rom || {}; flis("klima", "Kjelleren", `${nf(rom.fukt ?? v.fukt, 0)} % fukt`,
     v.paa ? `Vifte: ${esc(v.modus)}, ${esc(v.hastighet)}` + ((v.styring || {}).manuell ? " (manuelt)" : "") : `<span class="err">Vifta er av</span>`); }
   const w = x => x >= 1000 ? `${nf(x / 1000, 1)} kW` : `${x} W`;
-  if (d.bereder) flis("vann", "Bereder", d.bereder.ferie_av_til ? `Av til ${hm(d.bereder.ferie_av_til)}` : !d.bereder.rele ? "Uten strøm" : d.bereder.aktiv ? `Varmer ${w(d.bereder.effekt_w)}` : "Varmer ikke", `Sist full ${esc(siden(d.bereder.sist_full))}`);
+  if (d.bereder) flis("vann", "Bereder", d.bereder.av_til ? `Venter til ${hm(d.bereder.av_til)}` : !d.bereder.rele ? "Uten strøm" : d.bereder.aktiv ? `Varmer ${w(d.bereder.effekt_w)}` : "Varmer ikke", d.bereder.av_til ? esc(stor(d.bereder.av_grunn)) : `Sist full ${esc(siden(d.bereder.sist_full))}`);
   if (d.basseng) flis("vann", "Basseng", !d.basseng.rele ? "Uten strøm" : !d.basseng.aktiv ? "Står stille" : d.basseng.effekt_w > 500 ? "Varmer" : "Går",
     d.basseng.aktiv ? w(d.basseng.effekt_w) : `Sist i gang ${esc(siden(d.basseng.sist_aktiv))}`);
   sett($("fliser"), f.join(""));
@@ -1529,13 +1530,29 @@ function tegnBil(b, k) {
   $("bil").innerHTML = `<div class="big" style="font-size:22px">${nf(b.prosent, 0)} % <small>batteri</small></div>` +
     `<div class="sub">${linjer.filter(Boolean).join("<br>")}</div>`;
 }
+function tegnBereder(b) {
+  const st = b && b.styring; $("be-styring").hidden = !st || (st.modus !== "aktiv" && !b.av_til); if (!st) return;
+  $("be-knapp").textContent = st.manuell_til ? "Tilbake til automatikken" : "Varm nå";
+  $("be-knapp").dataset.paa = st.manuell_til ? "" : "1";
+  $("be-knapp").hidden = !st.manuell_til && !b.av_til;
+  if (Date.now() > beHold) $("be-status").textContent = st.manuell_til ? `Får stå på til ${klokke(st.manuell_til)}.` : b.av_til ? "" : "Automatikken lar den varme.";
+  sett($("be-logg"), (st.logg || []).length ? `<details><summary>Logg (${st.logg.length} siste)</summary>` + tabell([
+    { t: "Tid", v: x => esc(klokke(x.ts)) }, { t: "Hva", v: x => esc(stor(x.handling)) + (x.til ? ` til ${esc(hm(x.til))}` : "") },
+    { t: "Hvorfor", v: x => `<span class="muted">${esc(x.grunn)}</span>` }], st.logg) + `</details>` : "");
+}
+let beHold = 0;
+$("be-knapp").addEventListener("click", async () => {
+  const s = $("be-status"); beHold = Date.now() + 12000; s.className = "sub"; s.textContent = "Sender …";
+  try { await postJson("api/bereder", { varm_naa: !!$("be-knapp").dataset.paa }); setTimeout(() => { beHold = 0; oppdater(); }, 11000); }
+  catch (e) { s.className = "err"; s.textContent = e.message; }
+});
 function tegnShelly(navn, b) {
   $("kort-" + navn).hidden = !b;
   if (!b) return;
   const h = b.historikk || [], idag = new Date(); idag.setHours(0, 0, 0, 0);
   const kwh = (fra, til) => h.filter(r => r[0] * 1000 >= fra && r[0] * 1000 < til).reduce((a, r) => a + r[1], 0);
   const t0 = idag.getTime(), gammel = Date.now() / 1000 - b.ts > 120, ber = navn === "bereder";
-  const status = b.ferie_av_til ? `Av på dagtariff til kl. ${hm(b.ferie_av_til)}` : !b.rele ? `<span class="err">Releet er AV – står uten strøm</span>`
+  const status = b.av_til ? `Venter til kl. ${hm(b.av_til)}` : !b.rele ? `<span class="err">Releet er AV – står uten strøm</span>`
     : b.aktiv ? `${ber ? "Varmer" : "Går"}, ${b.effekt_w >= 1000 ? nf(b.effekt_w / 1000, 1) + " kW" : b.effekt_w + " W"}`
     : ber ? "Varmer ikke" : "Står stille";
   sett($(navn), `<div class="big" style="font-size:22px">${status}</div>` +
@@ -1543,7 +1560,7 @@ function tegnShelly(navn, b) {
     `I dag ${nf(kwh(t0, Infinity), 1)} kWh · i går ${nf(kwh(t0 - 864e5, t0), 1)} kWh<br>` +
     `Sist ${ber ? "varmet" : "i gang"} ${esc(siden(b.sist_aktiv))}` + (ber ? ` · sist full ${esc(siden(b.sist_full))}` : "") + `</div>` +
     (ber && b.rele && !b.aktiv ? `<p class="muted" style="margin:6px 0 0">Releet er på; termostaten i berederen bestemmer når den varmer.</p>` : "") +
-    (b.ferie_av_til ? `<p class="muted" style="margin:6px 0 0">Feriemodus. Trenger noen varmtvann før, kan den slås på i Google Home; da får den stå på til neste dag.</p>` : ""));
+    (b.av_til ? `<p style="margin:6px 0 0">${esc(stor(b.av_grunn))}.</p>` : ""));
 }
 function tegnFukt(t) {
   const enh = (t && t.enheter) || [];

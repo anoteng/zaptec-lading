@@ -84,7 +84,9 @@ class Effektvarsel:
         o = styring.overstyring(self.db, naa_ts)
         lad_naa = bool(o and o["type"] == "lad_naa")
         # Med «lad nå» styrer ikke effektvakta bilen, så da regnes den med.
-        last_kw = max(0.0, hus_w - (0.0 if lad_naa else lader_w)) / 1000
+        ber = self.tilstand.bereder or {}
+        ber_w = ber.get("effekt_w", 0) if ber.get("kan_kuttes") else 0  # den kuttes automatisk (bereder.py)
+        last_kw = max(0.0, hus_w - (0.0 if lad_naa else lader_w) - ber_w) / 1000
         prognose = h["time_kwh"] + last_kw * rest_h
         grense = g["grense"] - self.margin
         sikker = g["sikker"] - self.margin
