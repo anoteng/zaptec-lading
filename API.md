@@ -154,7 +154,7 @@ hvilken dag det er til brukeren. Går tilbake til vanlig mål av seg selv når b
 ### `POST /api/ferie`: feriemodus
 
 `{"til": <epoch>, "fra": <epoch, valgfri>, "bereder": true, "vp": null}`. Med `bereder` varmes vannet bare på natt- og
-helgetariff. `vp` kan være `{"borte": 17, "hjemme": 20, "timer_foer": 8}`: varmepumpa senkes ved avreise og varmer opp
+helgetariff. `vp` kan være `{"borte": 15, "hjemme": 20, "timer_foer": 8}`: varmepumpa senkes ved avreise og varmer opp
 igjen så mange timer før hjemkomst. Avslutt: `{"avslutt": true}`. Bare når brukeren ber om det; bekreft datoene.
 Status: `/api/status` → `ferie` (`null` eller feltene over pluss `aktiv`), og `bereder.ferie_av_til` når berederen er av
 på dagtariff (da er `rele: false` med vilje).
