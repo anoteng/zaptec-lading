@@ -231,6 +231,11 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
       <div class="legend" style="margin-top:4px"><span><i class="sw" style="background:var(--s1)"></i>Planlagt lading</span>
         <span><i class="sw" style="background:var(--band);outline:1px solid var(--ring)"></i>Natt/helg-tariff</span>
         <span><i class="sw" style="background:var(--s2);border-radius:50%;width:8px;height:8px"></i>Har ladet</span></div>
+      <div class="langtur" id="lb" hidden>
+        <div><b id="lb-tittel"></b><div class="sub" id="lb-tekst"></div></div>
+        <span class="seg" id="lb-valg" role="group" aria-label="Bilen i laderen">
+          <button type="button" data-v="egen">Vår bil</button><button type="button" data-v="gjest">Annen bil</button></span>
+      </div>
       <div class="langtur" id="lt">
         <div><b id="lt-tittel">Langtur</b><div class="sub" id="lt-tekst"></div></div>
         <div class="knapper" style="margin:0">
@@ -274,6 +279,12 @@ td .forkl { display: block; color: var(--muted); font-size: 12px; }
     </div>
   </section>
 
+  <section class="grid"><div class="card wide" id="kort-gjest" hidden>
+      <h2>Andre biler som har ladet her</h2>
+      <div id="gj-liste"></div>
+      <div class="sub" id="gj-status"></div>
+      <details id="gj-detaljer"><summary>Var en annen økt også en annen bil?</summary><div id="gj-egne"></div></details>
+    </div></section>
   <section class="grid">
     <div class="card" id="kort-bil" hidden><h2>Bilen</h2><div id="bil"></div></div>
     <div class="card"><h2>Laderen</h2><div id="lader-detaljer"></div></div>
@@ -742,7 +753,8 @@ function tegnOversikt(d) {
   });
   const f = [], flis = (fane, navn, verdi, under) => f.push(`<a class="flis" href="#${fane}"><span class="label">${navn}</span><b>${verdi}</b><span class="sub">${under || ""}</span></a>`);
   const st = d.styring || {}, l = d.lader, b = d.bil, pst = b ? b.prosent : st.batteri ? st.batteri.prosent_naa : null;
-  if (l || b) flis("bil", "Bilen", l && l.modus === 3 ? `Lader ${nf(l.effekt_w / 1000, 1)} kW` : pst != null ? `${nf(pst, 0)} %` : esc(l ? l.modus_tekst : "–"),
+  if (st.laderbil && st.laderbil.hvem === "gjest") flis("bil", esc(st.laderbil.navn), l && l.modus === 3 ? `Lader ${nf(l.effekt_w / 1000, 1)} kW` : esc(l ? l.modus_tekst : "–"), "Annen bil i laderen");
+  else if (l || b) flis("bil", "Bilen", l && l.modus === 3 ? `Lader ${nf(l.effekt_w / 1000, 1)} kW` : pst != null ? `${nf(pst, 0)} %` : esc(l ? l.modus_tekst : "–"),
     (st.langtur ? `Langtur ${dagNavn(st.langtur.avreise)}: 100 %. ` : "") + (l && l.modus === 3 && pst != null ? `${nf(pst, 0)} % · ` : "") + esc(stor(st.handling === "pauset" && st.grunn ? st.grunn : st.handling || (l ? l.modus_tekst : ""))));
   if (sistRegning) { const i = sistRegning.inneverende; flis("strom", `Strøm i ${mndNavn(i.maaned, true).split(" ")[0]}`, kr(i.hittil.sum), `ca. ${kr(i.prognose.sum)} for hele måneden`); }
   const e = ((d.varmepumpe || {}).enheter || [])[0];
@@ -787,7 +799,7 @@ function tegnStyring(st) {
       return `<div class="${cls}" title="${tittel}"><div class="blokk"></div>${String(kl).padStart(2, "0")}</div>`;
     }).join("");
   }
-  tegnLangtur(st);
+  tegnLaderbil(st); tegnLangtur(st);
   const o = st.overstyring;
   document.querySelectorAll("#st-knapper button, #st-batteri-knapper button").forEach(b => b.classList.toggle("valgt",
     o ? b.dataset.type === o.type : b.dataset.type === "auto"));
@@ -880,6 +892,50 @@ function dagNavn(ts) {
   const ukedag = d.toLocaleDateString("nb-NO", { weekday: "long" });
   return dager === 0 ? "i dag" : dager === 1 ? `i morgen (${ukedag})` : ukedag;
 }
+// Hvilken bil som står i laderen, og andre biler som har ladet her
+function tegnLaderbil(st) {
+  const b = st.laderbil, g = b && b.hvem === "gjest";
+  $("lb").hidden = !b; if (!b) return;
+  $("lb").classList.toggle("paa", g);
+  $("lb-tittel").textContent = g ? `${b.navn} står i laderen` : b.hvem ? "Vår bil står i laderen" : "Finner ut hvilken bil som står i laderen …";
+  $("lb-tekst").textContent = g ? "Lades til den er full eller kobles fra. «Lad nå» gir full effekt uten å ta hensyn til kapasitetstrinnet." +
+    (b.sikker === false && b.kilde !== "manuelt" ? " Dette er en antakelse, for bilen vår svarer ikke." : "") : "";
+  $("lb-valg").querySelectorAll("button").forEach(x => x.classList.toggle("valgt", x.dataset.v === b.hvem));
+}
+$("lb-valg").addEventListener("click", async e => {
+  const k = e.target.closest("button"); if (!k) return;
+  $("lb-tekst").textContent = "Lagrer …";
+  try { await postJson("api/laderbil", { hvem: k.dataset.v }); setTimeout(() => { oppdater(); hentGjester(); }, 1500); }
+  catch (x) { $("lb-tekst").innerHTML = `<span class="err">${esc(x.message)}</span>`; }
+});
+let gjester = null;
+const kr2 = x => `${nf(x, 2)} kr`;
+function tegnGjester(d) {
+  gjester = d; $("kort-gjest").hidden = !d.gjester.length && !d.egne.length;
+  sett($("gj-liste"), d.gjester.length ? d.gjester.map(g => `<div style="padding:8px 0;border-bottom:1px solid var(--grid)">
+    <b>${esc(g.navn)}</b> <span class="muted">${datoKl(g.start)} – ${g.slutt ? datoKl(g.slutt) : "lader nå"}</span>
+    <div class="big" style="font-size:22px">${nf(g.kwh, g.signert ? 3 : 1)} kWh · ${kr2(g.kr)}</div>
+    <div class="sub">Strøm ${kr2(g.strom_kr)}, nettleie ${kr2(g.nettleie_kr)}. ${g.signert ? "Målt med laderens signerte måler." : "Foreløpig, til bilen er koblet fra og måleren er avlest."}` +
+    (g.kapasitet ? `<br>Uten denne ladingen hadde måneden vært på kapasitetstrinn ${g.kapasitet.fra} i stedet for ${g.kapasitet.til}, ${kr(g.kapasitet.kr)} lavere. Det er ikke med i summen.` : "") + `</div>
+    <div class="knapper"><a class="knapp" style="text-decoration:none" href="kvittering/${g.id}" target="_blank" rel="noopener">Kvittering</a>
+      <button type="button" data-navn="${g.id}">Endre navn</button><button type="button" data-egen="${g.id}">Det var vår bil</button></div></div>`).join("")
+    : `<p class="sub" style="margin:0">Ingen ennå. En annen bil kjennes igjen av seg selv etter noen minutter i laderen.</p>`);
+  sett($("gj-egne"), d.egne.length ? tabell([
+    { t: "Koblet til", v: o => datoKl(o.start) }, { t: "kWh", n: 1, v: o => nf(o.kwh, 1) },
+    { t: "", v: o => `<button type="button" data-gjest="${o.id}">Annen bil</button>` }], d.egne) : "");
+}
+async function hentGjester() {
+  try { const r = await fetch("api/ladeokter", { cache: "no-store" }); if (r.ok) tegnGjester(await r.json()); } catch (e) { /* neste runde */ }
+}
+$("kort-gjest").addEventListener("click", async e => {
+  const k = e.target.closest("button[data-navn],button[data-egen],button[data-gjest]"); if (!k) return;
+  const f = k.dataset, id = +(f.navn || f.egen || f.gjest), g = gjester.gjester.find(x => x.id === id);
+  let navn = g ? g.navn : gjester.navn;
+  if (f.navn || f.gjest) { navn = prompt("Hva heter bilen? Navnet står på kvitteringen.", navn); if (navn === null) return; }
+  try { tegnGjester(await postJson("api/ladeokt", { id, gjest: !f.egen, navn })); $("gj-status").textContent = ""; oppdaterRegning(); }
+  catch (x) { $("gj-status").innerHTML = `<span class="err">${esc(x.message)}</span>`; }
+});
+hentGjester(); setInterval(hentGjester, 60000);
 let ltEndret = false;
 function tegnLangtur(st) {
   const l = st.langtur, e = st.etterslep, neste = st.langtur_neste;

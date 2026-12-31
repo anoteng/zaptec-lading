@@ -397,6 +397,21 @@ For bassenget, der pumpa alltid går, varsles det også når releet er på, men 
 3. Sett `LADING_BEREDER_ADRESSE` / `LADING_BASSENG_ADRESSE` og `SHELLY_PASSORD` (brukeren er `admin`, samme passord
    på alle) i `.env`, og start tjenesten på nytt.
 
+## Andre biler i laderen
+
+Laderen vet ikke hvilken bil den lader, men med OBD-modulen kjennes en fremmed bil igjen av seg selv: egen bil våkner
+alltid når laderen starter eller stopper. Skjer ikke det innen tre minutter, regnes bilen som en annen. Du får et varsel,
+og kan rette valget på websiden (Bil).
+
+- Bilen lades med en gang til den er full eller kobles fra, under effektvakta. «Lad nå» gir full effekt.
+- Når den kobles fra, hentes laderens signerte målerstand fra Zaptec. Kostnaden regnes time for time med faktisk
+  strømpris, støtteordning og energiledd, og kan skrives ut som kvittering. Løfter ladingen måneden til et høyere
+  kapasitetstrinn, vises det for seg.
+- Forbruket holdes utenfor egen bils kostnad, ladebehov og forbruk per km.
+- Øktene hentes også bakover i tid, så en tidligere økt kan merkes som en annen bil i etterkant.
+
+Uten OBD-modul velges bilen for hånd.
+
 ## Når berederen venter
 
 Med `LADING_BEREDER_STYRING=aktiv` lar tjenesten berederen vente med å varme når det lønner seg:
@@ -556,7 +571,7 @@ Databasen vokser med ca. 9 000 rader i døgnet, noen hundre MB i året.
 - Laderen får ikke batterinivå fra bilen. Uten OBD2-modul (se over) eller innlagt batteriprosent planlegges bilens
   vanlige forbruk de siste 14 dagene.
 - Tariffen som følger med, er Elvias. Henting av timeverdier fra nettselskapet virker bare for Elvia.
-- Én lader og én bil.
+- Én lader og én egen bil. Andre biler lades fullt, uten eget mål.
 - Fasevakta ser på L1 og L3. Det er det måleren gir i IT-nett.
 - Varmepumpe: bare luft-luft i MELCloud Home, og websiden viser den første enheten. Varmepumpen styres bare
   manuelt, ikke automatisk etter pris eller effekt.
@@ -581,6 +596,7 @@ lading/
   tuya.py       luftfukter og avfukter lokalt (Tuya/Smart Life)
   shelly.py     bereder og basseng bak Shelly-releer (bare avlesing og varsel)
   bil.py        batteriprosent fra OBD2-modulen i bilen (bil/ampera-soc.yaml, ESPHome)
+  gjest.py      andre biler i laderen: gjenkjenning, signert forbruk, kostnad og kvittering
   bereder.py    når berederen skal vente: effekttopper, dusjing på kvelden, bilen først
   ferie.py      feriemodus: bereder på nattariff, senket varmepumpe og bassengberegning
   vifte.py      ventilasjonsvifte (Flexit Roomie / Blauberg Vento) lokalt over UDP, varsler og fuktråd

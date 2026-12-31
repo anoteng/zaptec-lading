@@ -23,6 +23,8 @@ Forvarming: melder OBD-modulen at bilen er i gang mens den står i laderen (den 
 Da gjenopptas laderen med lav strøm (forvarm_strom, og aldri over effektvakta), så varmen tas fra nettet og ikke
 fra batteriet, også om bilen er full eller vi er utenfor ladetimene. Manuell pause gjelder likevel.
 
+Annen bil i laderen (gjest.py): lades med en gang til den er full eller kobles fra, uansett vår bils plan og nivå.
+
 Bilen full: stopper bilen ladingen selv (eller trekker nesten ingenting over tid) etter å ha ladet i denne
 tilkoblingen, lagres det i databasen. Da lar styringen laderen være (ingen gjenopptak eller pause, bare
 effektvakta begrenser strømmen) til bilen kobles fra, eller «Lad nå»/egendefinert antall timer velges.
@@ -36,7 +38,7 @@ import time
 
 import aiohttp
 
-from . import plan, status, tariff, varsel
+from . import gjest, plan, status, tariff, varsel
 from .db import DB
 from .tid import lokal, maanedstart, naa, time_av
 from .tilstand import Tilstand
@@ -106,7 +108,7 @@ def langtur_dato(cfg: dict, naa_dt: dt.datetime) -> dt.date:
 
 def ladefart(db: DB, cfg: dict, naa_ts: float) -> float:
     """Vanlig kWh per ladetime: median av timer med full lading siste dager, ellers regnet fra maks strøm."""
-    rader = [r["kwh"] for r in db.alle("SELECT kwh FROM time_lader WHERE time >= ? AND time < ? AND kwh >= ? ORDER BY kwh",
+    rader = [r["kwh"] for r in db.alle("SELECT kwh FROM time_lader_egen WHERE time >= ? AND time < ? AND kwh >= ? ORDER BY kwh",
                                         naa_ts - FART_DAGER * 86400, time_av(naa_ts), FART_MIN_KWH)]
     if len(rader) >= 3:
         return round(rader[len(rader) // 2], 2)
@@ -118,7 +120,7 @@ def batteribehov(db: DB, cfg: dict, o: dict, naa_ts: float) -> dict:
     """Anslått batterinivå nå og timer som trengs for å nå målet, ut fra det laderen har levert siden."""
     sc = cfg["styring"]
     kap, eta = sc["batteri_kwh"], sc["virkningsgrad"]
-    levert = db.en("SELECT COALESCE(SUM(kwh), 0) k FROM time_lader WHERE time >= ?", time_av(o["satt"]))["k"]
+    levert = db.en("SELECT COALESCE(SUM(kwh), 0) k FROM time_lader_egen WHERE time >= ?", time_av(o["satt"]))["k"]
     levert = max(0.0, levert - o.get("kwh_ved_start", 0.0))
     naa_pst = min(100.0, o["prosent"] + levert * eta / kap * 100)
     trenger = max(0.0, (o["maal"] - naa_pst) / 100 * kap / eta)
@@ -172,7 +174,7 @@ def sett_overstyring(db: DB, cfg: dict, type_: str, timer: int | None = None,
         if not float(prosent) < float(maal) <= 100:
             raise ValueError("målet må være over batteriprosenten nå og høyst 100")
         denne = time_av(naa_dt.timestamp())
-        r = db.en("SELECT kwh FROM time_lader WHERE time = ?", denne)
+        r = db.en("SELECT kwh FROM time_lader_egen WHERE time = ?", denne)
         o.update(prosent=round(float(prosent), 1), maal=round(float(maal), 1), kwh_ved_start=r["kwh"] if r else 0.0,
                  hev=None if hev is None else bool(hev))
         db.lagre(ANSLAG, {k: o[k] for k in ("prosent", "maal", "satt", "kwh_ved_start")})
@@ -251,11 +253,11 @@ def timetak(db: DB, cfg: dict, tilstand: Tilstand, naa_ts: float, hev: int = 0, 
 def ladebehov(db: DB, cfg: dict, naa_ts: float) -> float:
     """Vanlig ladebehov per døgn: elbilens snitt siste dager, med litt margin. Uten historikk: timer × fart."""
     til = time_av(naa_ts)
-    forste = db.en("SELECT MIN(time) t FROM time_lader")["t"]
+    forste = db.en("SELECT MIN(time) t FROM time_lader_egen")["t"]
     if forste is None or til - forste < 3 * 86400:
         return cfg["styring"]["timer_per_dogn"] * ladefart(db, cfg, naa_ts)
     fra = max(forste, til - PROFIL_DAGER * 86400)
-    kwh = db.en("SELECT COALESCE(SUM(kwh), 0) k FROM time_lader WHERE time >= ? AND time < ?", fra, til)["k"]
+    kwh = db.en("SELECT COALESCE(SUM(kwh), 0) k FROM time_lader_egen WHERE time >= ? AND time < ?", fra, til)["k"]
     return round(kwh / ((til - fra) / 86400) * BEHOV_MARGIN, 1)
 
 
@@ -271,6 +273,7 @@ class Styring:
         self.var_tilkoblet = False
         self.gjenopptak_uten_lading = 0
         self.sist_logget: tuple | None = None
+        self.bilvalg = gjest.Bilvalg(cfg, db, tilstand)
         self.valgt_time: int | None = None       # klokketimen planen sist ladet i; den lades ferdig selv om planen endres
         self.ferdig_siden: float | None = None   # når bilen sist ble stående stoppet av seg selv
 
@@ -281,12 +284,17 @@ class Styring:
         o = overstyring(self.db, naa_ts)
         # Batteriprosenten fra overstyringen, eller den sist innlagte så lenge bilen ikke er koblet fra (bare i auto).
         an = self.db.hent(ANSLAG)
+        gj = self.bilvalg.hvem == "gjest"
+        if gj:  # vår bils nivå og valg gjelder ikke; «Lad nå» gjør det, og «Ikke lad» hvis det er valgt for denne bilen
+            an = None
+            if o and o["type"] != "lad_naa" and not (o["type"] == "pause" and o["satt"] >= self.bilvalg.st["okt"]):
+                o = None
         bo = o if o and o["type"] == "batteri" else None if o else an
         if bo is o and o and an and an.get("kilde") == "bil" and an["satt"] > o["satt"]:
             # Målt fra bilen etter at prosenten ble skrevet inn: målingen gjelder, målet fra overstyringen.
             bo = {**o, **{k: an[k] for k in ("prosent", "satt", "kwh_ved_start", "kilde")}}
         l, e = self.db.hent(LANGTUR), self.db.hent(ETTERSLEP)
-        if o and o["type"] != "lad_naa":
+        if gj or (o and o["type"] != "lad_naa"):
             l = e = None
         maal = e["maal"] if e else l["maal"] if l else None
         if maal and (bo or an):
@@ -302,7 +310,7 @@ class Styring:
         trenger = batteri["trenger_kwh"] if batteri else (0.0 if full else sc["batteri_kwh"] / sc["virkningsgrad"]) if maal else None
         profil = husprofil(self.db, naa_ts, uten_bereder=self.cfg["bereder"]["styring"] == "aktiv")
         fart = ladefart(self.db, self.cfg, naa_ts)
-        dogn_kwh = None if trenger is not None or (o and o["type"] == "timer") else ladebehov(self.db, self.cfg, naa_ts)
+        dogn_kwh = 0.0 if gj else None if trenger is not None or (o and o["type"] == "timer") else ladebehov(self.db, self.cfg, naa_ts)
 
         def lag_plan(tak: dict) -> dict:
             if o and o["type"] == "timer":
@@ -355,7 +363,8 @@ class Styring:
                           "maal": l["maal"]} if l else None,
               "langtur_neste": plan.avreise_for(self.cfg, langtur_dato(self.cfg, lokal(naa_ts))).timestamp(),
               "etterslep": e, "avreise_tider": sc.get("_avreise")}
-        videre = bool(e and trenger and not full)  # målet var ikke nådd ved avreise: lad nå, uansett pris
+        ut["laderbil"] = {**(self.bilvalg.st or {}), "navn": gjest.navn(self.db)} if self.bilvalg.st else None
+        videre = (gj and not full) or bool(e and trenger and not full)  # målet var ikke nådd ved avreise: lad nå, uansett pris
 
         if o and o["type"] == "pause":
             ut["grunn"] = "pauset manuelt"
@@ -365,7 +374,7 @@ class Styring:
         # Forvarming utenom ladetimene: lad med lav strøm så varmen kommer fra nettet.
         b = t.bil or {}
         forvarm = bool(b.get("i_gang") and naa_ts - b.get("mottatt", 0) < 90 and b["mottatt"] - b.get("ts", 0) < 120
-                       and not lad_naa and not videre and (ferdig or denne not in p["valgte"]))
+                       and not lad_naa and not videre and not gj and (ferdig or denne not in p["valgte"]))
         ut["forvarm"] = forvarm
         if forvarm:
             ferdig = None
@@ -418,7 +427,9 @@ class Styring:
         if forvarm:
             strom = min(strom, sc.get("forvarm_strom", 10))
             grunn = f"bilen forvarmer, lader med høyst {sc.get('forvarm_strom', 10)} A så varmen tas fra nettet; " + grunn
-        if videre:
+        if gj and videre and not lad_naa:
+            grunn = "en annen bil lades til den er full eller kobles fra; " + grunn
+        elif videre and e:
             grunn = f"målet på {e['maal']:.0f} % var ikke nådd til avreise kl. {lokal(e['avreise']):%H:%M}, lader videre; " + grunn
         if ferdig:  # bare et tak i tilfelle bilen trekker strøm (balansering, forvarming)
             ut.update(strom=max(sc["min_strom"], strom),
@@ -513,6 +524,12 @@ class Styring:
         """Før hver beslutning: avslutt langtur og etterslep når de er ferdige, og fortsett til målet hvis avreisetiden
         er passert uten at det er nådd."""
         db, tilkoblet = self.db, modus in (2, 3, 5)
+        if self.bilvalg.hvem == "gjest":  # vår bil er ikke i laderen: ingenting å fullføre
+            db.lagre(ETTERSLEP, None)
+            l = db.hent(LANGTUR)
+            if l and naa_ts >= plan.avreise_for(self.cfg, dt.date.fromisoformat(l["dato"])).timestamp():
+                db.lagre(LANGTUR, None)
+            return
         v, l, e = db.hent(VINDU), db.hent(LANGTUR), db.hent(ETTERSLEP)
         if modus not in (1, 2, 3, 5):
             return  # ukjent status fra laderen: vent
@@ -562,6 +579,9 @@ class Styring:
         lader = self.tilstand.lader or {}
         modus, final_stop = lader.get("modus"), lader.get("final_stop")
         tilkoblet = modus in (2, 3, 5)
+        foer = self.bilvalg.hvem
+        if await self.bilvalg.oppdater(naa_ts) == "gjest" and foer != "gjest":
+            self.sist_pause = 0.0  # start igjen med en gang hvis planen for vår bil alt har pauset den
         if lader.get("ts") is not None and naa_ts - lader["ts"] <= 300:
             self._sjekk_ferdig(naa_ts, lader, tilkoblet)
             await self._folg_avreise(naa_ts, modus)
@@ -639,6 +659,8 @@ class Styring:
                 await self._utfor("gjenoppta", d, lambda: self.z.kommando(self.cfg["zaptec"]["charger_id"], GJENOPPTA))
             else:
                 u["handling"] = "venter litt før gjenopptak"
+        elif self.bilvalg.holder(naa_ts) and (u["overstyring"] or {}).get("type") != "pause":
+            u["handling"] = "finner ut hvilken bil som står i laderen"
         else:
             if modus in (2, 3) and not final_stop:
                 if self.stopp_i_okt >= self.sc["maks_stopp"]:
@@ -678,7 +700,7 @@ async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSessio
     if cfg["styring"]["modus"] == "av":
         tilstand.styring = {"handling": "styringen er av"}
         await asyncio.Event().wait()
-    s = Styring(cfg, db, tilstand, http)
+    s = tilstand.styrer = Styring(cfg, db, tilstand, http)
     log.info("styring startet i modus %s", cfg["styring"]["modus"])
     await asyncio.sleep(20)  # la Pulse og Zaptec levere første data
     while True:

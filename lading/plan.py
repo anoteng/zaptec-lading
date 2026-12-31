@@ -109,7 +109,7 @@ def lag(db: DB, cfg: dict, naa: dt.datetime, antall: int = 0, behov: int | None 
     spot = spot_per_time(db, s_ts, a_ts)
     kjent = list(spot.values())
     snitt = sum(kjent) / len(kjent) if kjent else None
-    ladet = {r["time"]: r["kwh"] for r in db.alle("SELECT time, kwh FROM time_lader WHERE time >= ? AND time < ?",
+    ladet = {r["time"]: r["kwh"] for r in db.alle("SELECT time, kwh FROM time_lader_egen WHERE time >= ? AND time < ?",
                                                   s_ts, a_ts)}
     if kwh_vindu is not None:
         kwh = max(0.0, kwh_vindu - sum(ladet.values()))

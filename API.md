@@ -322,6 +322,17 @@ Send bare det som skal endres:
 `GET /api/tuya/innlogging` viser hvilke apparater som er koblet til (`satt`, `enheter`). Tilkoblingen gjøres av
 brukeren på websiden med Smart Life-appen; en assistent skal ikke starte eller fjerne den.
 
+### Andre biler i laderen
+
+- `/api/status` → `styring.laderbil`: `null` eller `{hvem: "egen"/"gjest"/null, navn, kilde, sikker, okt}` (`null` i `hvem` = ikke
+  avgjort ennå).
+- `POST /api/laderbil` `{"hvem": "gjest", "navn": "Tesla"}` retter hvilken bil som står i laderen nå.
+- `GET /api/ladeokter`: `gjester[]` med `kwh`, `kr` (`strom_kr` + `nettleie_kr`), `signert` (`true` = laderens signerte
+  målerstand, `false` = foreløpig), `maaler` og `timer[]`. `kapasitet` er et eventuelt høyere trinn, ikke med i `kr`.
+  `egne[]` er de siste øktene for egen bil.
+- `POST /api/ladeokt` `{"id": 12, "gjest": true, "navn": "Tesla"}` merker en tidligere økt, `gjest: false` angrer.
+- `GET /kvittering/<id>`: utskriftsvennlig kvittering. Oppgi bare beløp fra signerte økter som endelige.
+
 ### `POST /api/bereder`: varm vannet nå
 
 `{"varm_naa": true}` slår på berederen med en gang (innen ca. 10 s) hvis tjenesten har satt den på vent, og lar den stå på til

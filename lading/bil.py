@@ -89,7 +89,7 @@ def bruk_maling(db: DB, cfg: dict, prosent: float, ts: float) -> bool:
         return False  # samme måling som sist
     if an.get("satt", 0) > ts:
         return False  # prosenten er skrevet inn etter målingen
-    r = db.en("SELECT kwh FROM time_lader WHERE time = ?", time_av(ts))
+    r = db.en("SELECT kwh FROM time_lader_egen WHERE time = ?", time_av(ts))
     db.lagre(styring.ANSLAG, {"prosent": round(prosent, 1), "maal": an.get("maal", cfg["styring"]["maal_prosent"]),
                               "satt": ts, "kwh_ved_start": r["kwh"] if r else 0.0, "kilde": "bil"})
     return True
@@ -123,7 +123,7 @@ def forbruk(db: DB, cfg: dict) -> dict:
     ut = []
     for m, ((t0, k0), (t1, k1)) in per_mnd.items():
         km = max(0.0, k1 - k0)
-        kwh = db.en("SELECT COALESCE(SUM(kwh), 0) k FROM time_lader WHERE time >= ? AND time < ?",
+        kwh = db.en("SELECT COALESCE(SUM(kwh), 0) k FROM time_lader_egen WHERE time >= ? AND time < ?",
                     time_av(t0) + 3600, time_av(t1) + 3600)["k"]
         ut.append({"maaned": m, "km": round(km, 1), "kwh": round(kwh, 1),
                    "kwh_per_100km": round(kwh / km * 100, 1) if km >= 20 else None})

@@ -42,10 +42,10 @@ def _kapasitet(db: DB, cfg: dict, start: dt.date, fra_lader: int, felt: str = "l
 
 
 def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
-    forste = db.en("SELECT MIN(time) t FROM time_lader")["t"]
+    forste = db.en("SELECT MIN(time) t FROM time_lader_egen")["t"]
     if forste is None:
         return {"fra": None, "okter": [], "maaneder": [], "totalt": None}
-    rader = [(r["time"], r["kwh"]) for r in db.alle("SELECT time, kwh FROM time_lader WHERE kwh >= ? ORDER BY time",
+    rader = [(r["time"], r["kwh"]) for r in db.alle("SELECT time, kwh FROM time_lader_egen WHERE kwh >= ? ORDER BY time",
                                                     MIN_KWH)]
     spot = regning.spot_per_time(db, forste, int(time.time()) + 2 * 86400)
 
@@ -62,7 +62,7 @@ def bygg(db: DB, cfg: dict, tilstand: Tilstand) -> dict:
     if ut_okter and lader.get("modus") == 3:
         ut_okter[-1]["pagar"] = True
 
-    return {**_kostnad(db, cfg, rader, spot, forste, "lader"), "okter": list(reversed(ut_okter))}
+    return {**_kostnad(db, cfg, rader, spot, forste, "egen"), "okter": list(reversed(ut_okter))}
 
 
 def _kostnad(db: DB, cfg: dict, rader: list[tuple[int, float]], spot: dict[int, float], forste: int, felt: str) -> dict:

@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS vifte_logg (       -- styringen av ventilasjonsviften
   ts REAL, handling TEXT, fra TEXT, til TEXT, grunn TEXT, utfort INTEGER);
 CREATE TABLE IF NOT EXISTS bereder_logg (     -- når og hvorfor berederen ble slått av og på (bereder.py)
   ts REAL, handling TEXT, til REAL, grunn TEXT);
+CREATE TABLE IF NOT EXISTS ladeokt (         -- ladeøkter fra Zaptec med signerte avlesninger [[ts, kWh], …]; gjest = en annen bil
+  id INTEGER PRIMARY KEY, start REAL, slutt REAL, kwh REAL, avlesninger TEXT, gjest INTEGER DEFAULT 0, navn TEXT);
+CREATE TABLE IF NOT EXISTS time_gjest (      -- andre bilers del av time_lader (gjest.py)
+  time INTEGER, okt INTEGER, kwh REAL, PRIMARY KEY (time, okt));
+CREATE VIEW IF NOT EXISTS time_lader_egen AS -- laderens energi til vår egen bil
+  SELECT l.time, MAX(0, l.kwh - COALESCE((SELECT SUM(g.kwh) FROM time_gjest g WHERE g.time = l.time), 0)) kwh FROM time_lader l;
 CREATE TABLE IF NOT EXISTS time_vaer (       -- utetemperatur per time som har vært (Open-Meteo: analyse/arkiv)
   time INTEGER PRIMARY KEY, ute REAL);
 CREATE TABLE IF NOT EXISTS vaer_varsel (     -- værvarsel per time (Open-Meteo), siste henting

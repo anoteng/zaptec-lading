@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import avtale, bil, elbil, ferie, plan, regning, shelly, status, styring, tuya, varmepumpe, vifte
+from . import avtale, bil, elbil, ferie, gjest, plan, regning, shelly, status, styring, tuya, varmepumpe, vifte
 from .db import DB
 from .tilstand import Tilstand
 
@@ -112,6 +112,44 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
         log.info("avreisetider: %s", ut)
         tilstand.styr_naa.set()
         return web.json_response({"avreise": ut})
+
+    async def api_laderbil(req: web.Request):
+        """{"hvem": "egen"/"gjest", "navn": …}: hvilken bil som står i laderen nå."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict) or tilstand.styrer is None:
+                raise ValueError("styringen er av" if tilstand.styrer is None else "forventet et JSON-objekt")
+            if str(d.get("navn") or "").strip():
+                db.lagre(gjest.NAVN, str(d["navn"]).strip()[:60])
+            tilstand.styrer.bilvalg.velg(d.get("hvem"))
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        tilstand.styr_naa.set()
+        return web.json_response({"ok": True})
+
+    async def api_ladeokt(req: web.Request):
+        """{"id": n, "gjest": true/false, "navn": …}: merk en ladeøkt som en annen bil, eller angre."""
+        if not ikke_csrf(req):
+            return web.json_response({"feil": "mangler X-Lading-header"}, status=403)
+        try:
+            d = await req.json()
+            if not isinstance(d, dict) or not isinstance(d.get("id"), int) or not isinstance(d.get("gjest"), bool):
+                raise ValueError("oppgi id og gjest (true/false)")
+            gjest.merk(db, d["id"], d["gjest"], d.get("navn"))
+        except (ValueError, TypeError) as e:
+            return web.json_response({"feil": str(e)}, status=400)
+        return web.json_response(gjest.liste(db, cfg))
+
+    async def api_ladeokter(_):
+        return web.json_response(gjest.liste(db, cfg), headers={"Cache-Control": "no-store"})
+
+    async def kvittering(req: web.Request):
+        side = gjest.kvittering(db, cfg, int(req.match_info["id"]))
+        if side is None:
+            raise web.HTTPNotFound()
+        return web.Response(text=side, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def api_bereder(req: web.Request):
         """{"varm_naa": true}: på nå og i fred til neste morgen. {"varm_naa": false}: tilbake til automatikken."""
@@ -340,6 +378,10 @@ def lag_app(cfg: dict, db: DB, tilstand: Tilstand) -> web.Application:
     app.router.add_post("/api/avreise", api_avreise)
     app.router.add_post("/api/ferie", api_ferie)
     app.router.add_post("/api/bereder", api_bereder)
+    app.router.add_post("/api/laderbil", api_laderbil)
+    app.router.add_post("/api/ladeokt", api_ladeokt)
+    app.router.add_get("/api/ladeokter", api_ladeokter)
+    app.router.add_get(r"/kvittering/{id:\d+}", kvittering)
     app.router.add_get("/api/ferie/beregning", api_ferie_beregning)
     app.router.add_get("/api/innstillinger", api_innstillinger)
     app.router.add_post("/api/innstillinger", api_innstillinger_lagre)

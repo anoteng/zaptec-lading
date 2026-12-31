@@ -32,6 +32,7 @@ class Tilstand:
     lader: dict | None = None          # siste Zaptec-status
     installasjon: dict | None = None   # siste installasjonsinfo
     styring: dict | None = None        # siste beslutning fra styringen
+    styrer: object = None              # Styring-objektet, for valg av bil fra websiden
     effektvarsel: dict | None = None   # siste vurdering av om timen øker kapasitetstrinnet
     varmepumpe: dict | None = None     # siste status fra MELCloud Home
     tuya: dict | None = None           # siste status fra luftfukter/avfukter (Tuya, lokalt)
