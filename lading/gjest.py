@@ -277,6 +277,7 @@ async def hent_okter(z: Zaptec, db: DB, cfg: dict) -> list[int]:
 async def kjor(cfg: dict, db: DB, tilstand: Tilstand, http: aiohttp.ClientSession):
     z = Zaptec(http, cfg["hemmelig"]["ZAPTEC_USER"], cfg["hemmelig"]["ZAPTEC_PASSWORD"])
     sist, tilkoblet, proev_til = 0.0, None, 0.0
+    await asyncio.sleep(45)  # ikke logg inn hos Zaptec samtidig med de andre oppgavene (gir HTTP 503)
     while True:
         try:
             naa, m = time.time(), (tilstand.lader or {}).get("modus")
