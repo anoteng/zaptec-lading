@@ -311,7 +311,13 @@ def kvittering(db: DB, cfg: dict, okt_id: int) -> str | None:
         return None
     k = kostnad(db, cfg, o)
     tid = lambda t: f"{lokal(t):%d.%m.%Y kl. %H:%M}"
-    ordn = regning.ordning(cfg, lokal(o["start"]).date())
+    ordninger = []  # økta kan gå over i en ny periode, f.eks. ved årsskiftet
+    for t in k["timer"] or [{"time": o["start"]}]:
+        x = regning.ordning(cfg, lokal(t["time"]).date())
+        if x not in ordninger:
+            ordninger.append(x)
+    ordtekst = " og ".join(f"Norgespris på {_tall(x['pris'] * 100, 2).rstrip('0').rstrip(',')} øre/kWh" if x["ordning"] == "norgespris"
+                           else "strømstønad" if x["ordning"] == "stromstotte" else "spotpris uten støtte" for x in ordninger)
     rad = lambda *c: "<tr>" + "".join(f"<td{' class=n' if i else ''}>{x}</td>" for i, x in enumerate(c)) + "</tr>"
     timer_ = "".join(rad(f"{lokal(t['time']):%d.%m. kl. %H}–{(lokal(t['time'] + 3600)):%H}", _tall(t["kwh"], 3), _tall(t["strom_kr"], 2),
                          _tall(t["nettleie_kr"], 2), _tall(t["kr"], 2)) for t in k["timer"] if t["kwh"] >= 0.0005)
@@ -321,8 +327,8 @@ def kvittering(db: DB, cfg: dict, okt_id: int) -> str | None:
         info += [("Målerstand start", f"{_tall(k['maaler'][0], 3)} kWh"), ("Målerstand slutt", f"{_tall(k['maaler'][1], 3)} kWh")]
     merk_ = ("Forbruket er laderens signerte målerstand (Zaptec)." if k["signert"] else
              "<b>Foreløpig:</b> laderens signerte målerstand kommer noen minutter etter at bilen er koblet fra.")
-    strom = "spotpris med mva og påslag" + (f", etter Norgespris på {_tall(ordn['pris'] * 100, 0)} øre/kWh" if ordn["ordning"] == "norgespris"
-                                            else ", etter strømstønad" if ordn["ordning"] == "stromstotte" else "")
+    strom = f"spotpris med mva og påslag, etter {ordtekst}" + (f" (ny sats fra {lokal(dt.datetime.fromisoformat(ordninger[1]['fra']).timestamp()):%d.%m.%Y})"
+                                                              if len(ordninger) > 1 else "")
     return f"""<!doctype html><html lang="nb"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kvittering lading {lokal(k['start']):%Y-%m-%d}</title><style>
 body{{font:15px/1.5 system-ui,sans-serif;color:#111;background:#fff;max-width:640px;margin:0 auto;padding:24px 16px}}

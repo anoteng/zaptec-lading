@@ -114,6 +114,18 @@ grad = 0.90
 # ordning = "norgespris"
 # pris = 0.50              # 0.40 der strøm er fritatt for mva
 
+[[regning.ordninger]]
+fra = "2027-01-01"
+ordning = "stromstotte"
+terskel = 0.79
+grad = 0.90
+
+# Norgespris gjelder ett kalenderår og må bestilles på nytt hvert år (minside.elhub.no).
+# [[regning.ordninger]]
+# fra = "2027-01-01"
+# ordning = "norgespris"
+# pris = 0.5625            # 0.45 uten mva
+
 # Strømavtalen: påslag i kr/kWh og fastbeløp i kr/mnd, begge inkl. mva, slik de står på fakturaen.
 # Kan endres på websiden.
 [[regning.avtaler]]
