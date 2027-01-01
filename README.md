@@ -399,9 +399,9 @@ For bassenget, der pumpa alltid går, varsles det også når releet er på, men 
 
 ## Andre biler i laderen
 
-Laderen vet ikke hvilken bil den lader, men med OBD-modulen kjennes en fremmed bil igjen av seg selv: egen bil våkner
-alltid når laderen starter eller stopper. Skjer ikke det innen tre minutter, regnes bilen som en annen. Du får et varsel,
-og kan rette valget på websiden (Bil).
+Laderen vet ikke hvilken bil den lader, men med OBD-modulen kjennes en fremmed bil igjen av seg selv. Melder ikke egen bil
+at den får strøm etter innplugging, pauses laderen i drøyt ett minutt: egen bil våkner av det i løpet av sekunder, en
+annen bil gjør det ikke, og ladingen fortsetter. Da får du et varsel, og kan rette valget på websiden (Bil).
 
 - Bilen lades med en gang til den er full eller kobles fra, under effektvakta. «Lad nå» gir full effekt.
 - Når den kobles fra, hentes laderens signerte målerstand fra Zaptec. Kostnaden regnes time for time med faktisk

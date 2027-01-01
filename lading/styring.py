@@ -580,8 +580,9 @@ class Styring:
         modus, final_stop = lader.get("modus"), lader.get("final_stop")
         tilkoblet = modus in (2, 3, 5)
         foer = self.bilvalg.hvem
-        if await self.bilvalg.oppdater(naa_ts) == "gjest" and foer != "gjest":
-            self.sist_pause = 0.0  # start igjen med en gang hvis planen for vår bil alt har pauset den
+        naa_hvem = await self.bilvalg.oppdater(naa_ts)
+        if naa_hvem and naa_hvem != foer and (foer is None or naa_hvem == "gjest"):
+            self.sist_pause = 0.0  # bilen er kjent: start igjen med en gang hvis den skal lade
         if lader.get("ts") is not None and naa_ts - lader["ts"] <= 300:
             self._sjekk_ferdig(naa_ts, lader, tilkoblet)
             await self._folg_avreise(naa_ts, modus)
@@ -637,6 +638,17 @@ class Styring:
             u["handling"] = "bilen er full"
             return
 
+        if self.aktiv and self.bilvalg.skal_teste(naa_ts):
+            u["handling"] = "sjekker hvilken bil som står i laderen"
+            self.sist_pause = naa_ts
+            self.stopp_i_okt += 1
+            self.bilvalg.test_startet(naa_ts)
+            await self._utfor("pause", {"grunn": "sjekker om det er vår bil som står i laderen", "modus": modus},
+                              lambda: self.z.kommando(self.cfg["zaptec"]["charger_id"], PAUSE))
+            return
+        if self.bilvalg.tester(naa_ts):
+            u["handling"] = "sjekker hvilken bil som står i laderen"
+            return
         if u["lade"]:
             # Strømmen først, så den er riktig når ladingen starter.
             if satt is None or u["strom"] < satt:

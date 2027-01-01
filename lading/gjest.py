@@ -1,9 +1,10 @@
 """Andre biler i laderen (gjestebil): kjenne dem igjen, lade dem riktig og regne ut nøyaktig hva ladingen kostet.
 
-Gjenkjenning: laderen vet ikke hvilken bil den lader. Men vår egen bil våkner hver gang laderen starter eller stopper,
-og da svarer OBD-modulen med ferske målinger. Skjer ikke det innen VENT_SEK, står det en annen bil der. Er vår egen bil
-våken av andre grunner (flyttes, kjører), avslører modulen at den ikke får strøm mens laderen leverer. Uten OBD-modul,
-eller når det blir feil, velges bilen på websiden.
+Gjenkjenning: laderen vet ikke hvilken bil den lader. Men vår egen bil våkner i løpet av sekunder når laderen stopper
+eller starter igjen midt i en økt, og da svarer OBD-modulen med ferske målinger. Rett etter innplugging er det ikke til å
+stole på: bilen er gjerne alt våken etter kjøreturen, og kan sovne uten å ha meldt at den lader. Derfor testes det: melder
+ikke bilen at den får strøm, pauses laderen kort når bilen er stille. Våkner den, er det vår, ellers er det en annen bil,
+og ladingen fortsetter. Uten OBD-modul, eller når det blir feil, velges bilen på websiden.
 
 En gjestebil lades med en gang til den er full eller kobles fra, uansett vår egen bils batterinivå og plan, men under
 effektvakta. «Lad nå» gir full effekt.
@@ -31,7 +32,10 @@ log = logging.getLogger("lading.gjest")
 NOKKEL, NAVN = "laderbil", "gjest_navn"
 VENT_SEK = 180       # så lenge får vår egen bil på seg til å våkne etter en start eller stopp
 FOR_SEK = 100        # laderen leses hvert minutt, så hendelsen kan ha skjedd litt før vi så den
-HOLD_SEK = 300       # nyss tilkoblet og ukjent bil: ikke pause ladingen før vi vet hvem det er
+HOLD_SEK = 420       # nyss tilkoblet og ukjent bil: la planen vente så lenge, til vi vet hvem det er
+TEST_FRA_SEK = 60    # test tidligst så lenge etter innplugging …
+STILLE_FOER_SEK = 50  # … og når bilen vår har vært stille så lenge, så en ny måling må komme av testen
+TEST_SVAR_SEK = 75   # bilen våkner normalt i løpet av 10 s etter stoppet
 HENT_SEK = 6 * 3600
 STILLE_SEK = 86400   # har ikke OBD-modulen svart på så lenge, kan den ikke brukes til å kjenne igjen bilen
 
@@ -56,14 +60,28 @@ class Bilvalg:
         return bool(self.st) and self.st["hvem"] is None and naa - self.st["okt"] < HOLD_SEK
 
     def _sett(self, hvem: str, kilde: str, sikker: bool = True):
-        self.st.update(hvem=hvem, kilde=kilde, sikker=sikker)
+        self.st.update(hvem=hvem, kilde=kilde, sikker=sikker, test=None)
         self._lagre()
         if hvem == "gjest":
             start_okt(self.db, self.st["okt"])
         else:
-            self.db.x("UPDATE ladeokt SET gjest = 0 WHERE slutt IS NULL AND ABS(start - ?) < 240", self.st["okt"])
+            self.db.x("UPDATE ladeokt SET gjest = 0, navn = NULL WHERE slutt IS NULL AND ABS(start - ?) < 240", self.st["okt"])
             regn_timer(self.db)
         log.info("i laderen: %s (%s%s)", hvem, kilde, "" if sikker else ", usikker")
+
+    def skal_teste(self, naa: float) -> bool:
+        """Nå er det riktig å pause laderen kort for å se om bilen vår våkner."""
+        b, l = self.tilstand.bil or {}, self.tilstand.lader or {}
+        return bool(self.har_modul and self.holder(naa) and not self.st.get("test") and naa - self.st["okt"] >= TEST_FRA_SEK
+                    and l.get("modus") == 3 and (l.get("effekt_w") or 0) > 1000 and b.get("via") == "lokalt"
+                    and naa - b.get("mottatt", 0) < 60 and naa - b.get("ts", naa) >= STILLE_FOER_SEK)
+
+    def test_startet(self, naa: float):
+        self.st["test"] = naa
+        self._lagre()
+
+    def tester(self, naa: float) -> bool:
+        return bool(self.st and self.st.get("test") and self.hvem is None and naa - self.st["test"] < 240)
 
     def velg(self, hvem: str):
         if hvem not in ("egen", "gjest"):
@@ -112,17 +130,33 @@ class Bilvalg:
             if self.hvem != "egen" or not self.st["sikker"]:
                 self._sett("egen", "bilen melder at den lader")
             return
-        if not h or naa - h["ts"] < VENT_SEK:
+        if not h:
+            return
+        test = self.st.get("test")
+        if test and self.hvem is None:
+            if h["start"] or h["ts"] < test or naa - h["ts"] < TEST_SVAR_SEK:
+                return  # vent på at laderen har stoppet, og på at bilen får svart
+            self.st["hendelse"] = None
+            if maalt >= test - 5:
+                self._sett("egen", f"bilen vår våknet {max(0, maalt - test):.0f} s etter at laderen stoppet")
+            else:
+                await self._gjest("bilen vår våknet ikke da laderen stoppet", True)
+            return
+        faar_ikke = h["start"] and leverer and maalt >= h["ts"] + 75 and (b.get("lade_v") or 0) < 50
+        if self.hvem is None and faar_ikke:
+            self.st["hendelse"] = None
+            await self._gjest("bilen vår er våken, men får ikke strøm", True)
+            return
+        if naa - h["ts"] < VENT_SEK:
             return
         vaaken = maalt >= h["ts"] - FOR_SEK
+        hjemme = b.get("via") == "lokalt" and naa - b.get("mottatt", 0) < 120
+        if self.hvem is None and hjemme and leverer and self.holder(naa):
+            return  # testen avgjør
         self.st["hendelse"] = None
         self._lagre()
-        faar_ikke = h["start"] and leverer and maalt >= h["ts"] + 45 and (b.get("lade_v") or 0) < 50
-        # Nytt tilkoblet, og laderen har levert hele tiden: vår bil ville meldt at den lader, også om den nettopp ble flyttet.
-        flyttet = self.hvem is None and vaaken and h["start"] and leverer and not faar_ikke
-        hjemme = b.get("via") == "lokalt" and naa - b.get("mottatt", 0) < 120
-        if faar_ikke or flyttet or not vaaken:
-            if self.hvem == "gjest" or (self.hvem == "egen" and self.st["sikker"] and not (hjemme or faar_ikke)):
+        if faar_ikke or not vaaken:
+            if self.hvem == "gjest" or (self.hvem == "egen" and self.st["sikker"] and not hjemme):
                 return  # modulen svarer ikke akkurat nå: ikke bytt mening
             if naa - b.get("mottatt", b.get("ts", 0)) > STILLE_SEK:
                 if self.hvem is None:
@@ -130,11 +164,14 @@ class Bilvalg:
                     await varsel.send("Hvilken bil står i laderen?", "OBD-modulen har ikke svart på over et døgn, så jeg regner med at "
                                       "det er deres egen bil. Er det en annen, velg det under Bil.", "default", "electric_plug", lenke_til="#bil")
                 return
-            self._sett("gjest", "bilen vår får ikke strøm" if faar_ikke or flyttet else "bilen vår våknet ikke", hjemme or faar_ikke)
-            await varsel.send("En annen bil står i laderen", f"{navn(self.db)} lades til den er full eller kobles fra, og får egen "
-                              "kvittering. Er det deres egen bil, rett det under Bil.", "default", "electric_plug", lenke_til="#bil")
+            await self._gjest("bilen vår får ikke strøm" if faar_ikke else "bilen vår våknet ikke", hjemme)
         elif self.hvem != "gjest":
-            self._sett("egen", "bilen vår våknet")
+            self._sett("egen", "bilen vår er våken", self.hvem == "egen")
+
+    async def _gjest(self, kilde: str, sikker: bool):
+        self._sett("gjest", kilde, sikker)
+        await varsel.send("En annen bil står i laderen", f"{navn(self.db)} lades til den er full eller kobles fra, og får egen "
+                          "kvittering. Er det deres egen bil, rett det under Bil.", "default", "electric_plug", lenke_til="#bil")
 
 
 # --- ladeøkter ---
